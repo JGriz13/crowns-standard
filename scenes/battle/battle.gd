@@ -1,17 +1,23 @@
 extends Node3D
-## Battle controller: turn flow, command points, input, ability resolution, victory.
+## Battle controller: rounds, alternating activations, command points, input,
+## ability resolution, victory.
+##
+## Flow: each round both sides get fresh Command Points (MP + AP). Sides then alternate
+## activations: one unit acts, then one enemy unit acts, and so on. If one side runs out of
+## units to activate, the other side activates its remaining units in a row. When every unit
+## has activated, the round ends. The side that goes first alternates each round.
 
 enum State { SETUP, IDLE, TARGETING, BUSY, GAME_OVER }
 
 const TEAM_NAMES: Array[String] = ["Azure Host", "Crimson Host"]
 const TEAM_COLORS: Array[Color] = [Color(0.25, 0.45, 0.95), Color(0.85, 0.22, 0.2)]
-const BASE_MP := 6
-const BASE_AP := 6
+const BASE_MP := 12
+const BASE_AP := 8
 const BURN_DAMAGE := 3
 ## Starting army for the left side; the right side is mirrored.
 const ARMY := [
-	["commander", Vector2i(0, 7)], ["paladin", Vector2i(1, 7)], ["wizard", Vector2i(0, 5)],
-	["cleric", Vector2i(0, 9)], ["ranger", Vector2i(1, 4)], ["druid", Vector2i(1, 10)],
+	["ranger", Vector2i(2, 5)], ["wizard", Vector2i(1, 7)], ["paladin", Vector2i(2, 9)],
+	["cleric", Vector2i(1, 11)], ["druid", Vector2i(2, 12)],
 ]
 
 const MOVE_COLOR := Color(0.3, 0.6, 1.0, 0.4)
@@ -29,12 +35,13 @@ var rig: CameraRig
 var units: Array[Unit] = []
 var zones: Array[Dictionary] = []  # {type, center, radius, team, turns, node}
 var archetypes: Array[String] = ["", ""]
-var team := 0
-var mp := 0
-var ap := 0
+var team := 0                       # side whose activation it is
+var mp: Array[int] = [0, 0]         # Movement Points left this round, per side
+var ap: Array[int] = [0, 0]         # Action Points left this round, per side
 var round_num := 1
 var state := State.SETUP
 var selected: Unit = null
+var active_unit: Unit = null        # the unit committed to the current activation
 var ability_id := ""
 var reach := {}
 var hover := BattleGrid.NO_CELL
@@ -65,7 +72,7 @@ func _ready() -> void:
 
 	hud = Hud.new()
 	add_child(hud)
-	hud.end_turn_pressed.connect(_end_turn)
+	hud.end_turn_pressed.connect(_end_activation)
 	hud.ability_pressed.connect(_on_ability_pressed)
 	hud.shift_points.connect(_on_shift_points)
 	hud.archetype_chosen.connect(_on_archetype_chosen)
@@ -78,7 +85,7 @@ func _ready() -> void:
 				c = Vector2i(BattleGrid.WIDTH - 1 - c.x, c.y)
 			_spawn(entry[0], t, c)
 
-	hud.add_log("[b]Fantastrat[/b] - first playable. Each side picks a Commander.")
+	hud.add_log("[b]Fantastrat[/b]. Each side picks a Commander.")
 	hud.show_setup(TEAM_NAMES[0], TEAM_COLORS[0])
 
 
@@ -106,13 +113,11 @@ func _spawn(type_id: String, t: int, c: Vector2i) -> Unit:
 	u.setup(type_id, t, TEAM_COLORS[t])
 	grid.place_unit(u, c)
 	u.position = grid.cell_to_world(c)
-	if t == 1:
-		u.rotation_degrees.y = 180
 	units.append(u)
 	return u
 
 
-# --- Setup & turns --------------------------------------------------------
+# --- Setup, rounds and activations ---------------------------------------
 
 func _on_archetype_chosen(id: String) -> void:
 	if state != State.SETUP:
@@ -124,18 +129,17 @@ func _on_archetype_chosen(id: String) -> void:
 		hud.show_setup(TEAM_NAMES[_setup_team], TEAM_COLORS[_setup_team])
 	else:
 		hud.hide_overlay()
-		_start_turn(0)
+		_start_round()
 
 
-func _start_turn(t: int) -> void:
-	team = t
-	var arch: Dictionary = Catalog.ARCHETYPES[archetypes[t]]
-	mp = BASE_MP + arch.get("mp_bonus", 0)
-	ap = BASE_AP + arch.get("ap_bonus", 0)
-	hud.add_log("[b]Round %d - %s[/b]" % [round_num, TEAM_NAMES[t]])
+func _start_round() -> void:
+	for t in 2:
+		var arch: Dictionary = Catalog.ARCHETYPES[archetypes[t]]
+		mp[t] = BASE_MP + arch.get("mp_bonus", 0)
+		ap[t] = BASE_AP + arch.get("ap_bonus", 0)
+	hud.add_log("[b]Round %d[/b]: %s moves first." % [round_num, TEAM_NAMES[_first_team()]])
 	for u in units.duplicate():
-		if u.team != t:
-			continue
+		u.activated = false
 		u.acted = false
 		u.disengage_ready = true
 		u.move_left = 0 if u.statuses.has("rooted") else u.data["move"]
@@ -144,26 +148,63 @@ func _start_turn(t: int) -> void:
 			if u.cooldowns[k] <= 0:
 				u.cooldowns.erase(k)
 		for z in zones:
-			if z["type"] == "sanctuary" and z["team"] == t and _in_zone(z, u.cell):
+			if z["type"] == "sanctuary" and z["team"] == u.team and _in_zone(z, u.cell):
 				_heal(u, 2)
 		if grid.terrain[u.cell] == BattleGrid.Terrain.BURNING:
-			hud.add_log("%s is caught in the flames." % u.data["name"])
+			hud.add_log("%s's %s is caught in the flames." % [TEAM_NAMES[u.team], u.data["name"]])
 			_apply_damage(u, BURN_DAMAGE, SCHOOL_COLORS["fire"])
 	_check_victory()
+	_begin_activation(_first_team())
+
+
+func _first_team() -> int:
+	return (round_num + 1) % 2
+
+
+## Hand the next activation to side t, or to the other side if t has nobody left to activate.
+func _begin_activation(t: int) -> void:
 	if state == State.GAME_OVER:
 		return
-	state = State.IDLE
-	_deselect()
-	_refresh_all()
+	for cand in [t, 1 - t]:
+		var ready := _ready_units(cand)
+		if ready.is_empty():
+			continue
+		if mp[cand] == 0 and ap[cand] == 0:
+			for u in ready:
+				u.activated = true
+			hud.add_log("%s has no Command Points left; its remaining units hold." % TEAM_NAMES[cand])
+			continue
+		team = cand
+		active_unit = null
+		state = State.IDLE
+		_deselect()
+		_refresh_all()
+		return
+	_end_round()
 
 
-func _end_turn() -> void:
+func _end_activation() -> void:
 	if state != State.IDLE and state != State.TARGETING:
 		return
+	var u: Unit = active_unit if is_instance_valid(active_unit) else selected
+	if u == null or u.team != team or u.activated:
+		hud.add_log("Select a unit first. Ending its activation without acting makes it hold.")
+		return
+	if active_unit == null:
+		hud.add_log("%s's %s holds position." % [TEAM_NAMES[u.team], u.data["name"]])
+	u.activated = true
+	if u.statuses.has("rooted"):
+		u.statuses.erase("rooted")
+	u.refresh()
+	active_unit = null
+	_begin_activation(1 - team)
+
+
+func _end_round() -> void:
 	for u in units:
-		if u.team != team:
-			continue
 		for s: String in u.statuses.keys():
+			if s == "rooted":
+				continue  # cleared when the rooted unit finishes an activation
 			u.statuses[s] -= 1
 			if u.statuses[s] <= 0:
 				u.statuses.erase(s)
@@ -177,21 +218,33 @@ func _end_turn() -> void:
 			z["node"].queue_free()
 	zones = kept
 	grid.tick_burning()
-	var next := 1 - team
-	if next == 0:
-		round_num += 1
-	_start_turn(next)
+	round_num += 1
+	_start_round()
+
+
+func _ready_units(t: int) -> Array[Unit]:
+	var out: Array[Unit] = []
+	for u in units:
+		if u.team == t and not u.activated:
+			out.append(u)
+	return out
+
+
+## The first move or action locks the activation onto that unit.
+func _commit(u: Unit) -> void:
+	if active_unit == null:
+		active_unit = u
 
 
 func _on_shift_points(to_movement: bool) -> void:
 	if state != State.IDLE and state != State.TARGETING:
 		return
-	if to_movement and ap > 0:
-		ap -= 1
-		mp += 1
-	elif not to_movement and mp > 0:
-		mp -= 1
-		ap += 1
+	if to_movement and ap[team] > 0:
+		ap[team] -= 1
+		mp[team] += 1
+	elif not to_movement and mp[team] > 0:
+		mp[team] -= 1
+		ap[team] += 1
 	if selected and state == State.IDLE:
 		_select(selected)
 	_refresh_all()
@@ -242,13 +295,13 @@ func _on_click(c: Vector2i) -> void:
 		if c in _targets:
 			_use_ability(selected, ability_id, c)
 		elif u and u.team == team:
-			_select(u)
+			_try_select(u)
 		return
 	if state != State.IDLE:
 		return
 	if u and u.team == team:
-		_select(u)
-	elif u and selected:
+		_try_select(u)
+	elif u and selected and _is_controllable(selected):
 		var atk := _default_attack(selected)
 		if atk == "":
 			return
@@ -268,21 +321,32 @@ func _on_click(c: Vector2i) -> void:
 func _cancel() -> void:
 	if state == State.TARGETING:
 		_select(selected)
-	elif state == State.IDLE:
+	elif state == State.IDLE and active_unit == null:
 		_deselect()
 
 
 func _select_next() -> void:
-	if state != State.IDLE and state != State.TARGETING:
+	if (state != State.IDLE and state != State.TARGETING) or active_unit != null:
 		return
-	var mine: Array[Unit] = []
-	for u in units:
-		if u.team == team and not _is_spent(u):
-			mine.append(u)
-	if mine.is_empty():
+	var ready := _ready_units(team)
+	if ready.is_empty():
 		return
-	var i := mine.find(selected)
-	_select(mine[(i + 1) % mine.size()])
+	_select(ready[(ready.find(selected) + 1) % ready.size()])
+
+
+func _is_controllable(u: Unit) -> bool:
+	return u.team == team and not u.activated and (active_unit == null or active_unit == u)
+
+
+func _try_select(u: Unit) -> void:
+	if active_unit != null and u != active_unit:
+		hud.add_log("The %s is mid-activation. Press End Activation first." % active_unit.data["name"])
+		return
+	if u.activated:
+		_inspect(u)
+		hud.add_log("The %s has already activated this round." % u.data["name"])
+		return
+	_select(u)
 
 
 func _select(u: Unit) -> void:
@@ -290,7 +354,7 @@ func _select(u: Unit) -> void:
 	ability_id = ""
 	_targets.clear()
 	state = State.IDLE
-	reach = grid.reachable(u.cell, mini(u.move_left, mp), u.team)
+	reach = grid.reachable(u.cell, mini(u.move_left, mp[team]), u.team)
 	_show_cells(reach["costs"].keys(), MOVE_COLOR)
 	_clear(_aoe_layer)
 	_refresh_all()
@@ -307,6 +371,9 @@ func _deselect() -> void:
 
 
 func _inspect(u: Unit) -> void:
+	if active_unit != null:
+		hud.show_unit(_unit_info(u), _ability_rows(u))
+		return
 	_deselect()
 	hud.show_unit(_unit_info(u), _ability_rows(u))
 
@@ -340,9 +407,12 @@ func _update_hover(c: Vector2i) -> void:
 # --- Movement -------------------------------------------------------------
 
 func _move(u: Unit, dest: Vector2i) -> void:
+	if not _is_controllable(u):
+		return
+	_commit(u)
 	var cost: int = reach["costs"][dest]
 	var path := grid.path_to(reach, dest)
-	mp -= cost
+	mp[team] -= cost
 	u.move_left -= cost
 	state = State.BUSY
 	_clear(_range_layer)
@@ -357,8 +427,12 @@ func _walk(u: Unit, path: Array) -> void:
 	if path.is_empty():
 		return
 	var tw := create_tween()
+	var prev := u.position
 	for c: Vector2i in path:
-		tw.tween_property(u, "position", grid.cell_to_world(c), 0.13)
+		var p := grid.cell_to_world(c)
+		tw.tween_callback(u.face.bind(p - prev))
+		tw.tween_property(u, "position", p, 0.14)
+		prev = p
 	await tw.finished
 
 
@@ -384,6 +458,7 @@ func _check_disengage(mover: Unit) -> void:
 			hud.add_log("%s's %s disengages!" % [TEAM_NAMES[r.team], r.data["name"]])
 			_float(r, "Disengage!", Color(0.6, 1.0, 0.6))
 			await _walk(r, [best])
+			r.face(mover.position - r.position)
 
 
 # --- Abilities ------------------------------------------------------------
@@ -417,8 +492,7 @@ func _on_ability_pressed(id: String) -> void:
 
 func _default_attack(u: Unit) -> String:
 	for id: String in u.data["abilities"]:
-		var ab: Dictionary = Catalog.ABILITIES[id]
-		if ab["target"] == "enemy":
+		if Catalog.ABILITIES[id]["target"] == "enemy":
 			return id
 	return ""
 
@@ -427,11 +501,15 @@ func _can_use(u: Unit, id: String) -> String:
 	var ab: Dictionary = Catalog.ABILITIES[id]
 	if u.team != team:
 		return "That unit is not yours."
+	if u.activated:
+		return "The %s has already activated this round." % u.data["name"]
+	if active_unit != null and active_unit != u:
+		return "The %s is mid-activation." % active_unit.data["name"]
 	if u.acted:
-		return "%s has already acted this turn." % u.data["name"]
+		return "The %s has already used an ability this activation." % u.data["name"]
 	if u.cooldowns.has(id):
-		return "%s recharges in %d turn(s)." % [ab["name"], u.cooldowns[id]]
-	if ap < ab["cost"]:
+		return "%s recharges in %d round(s)." % [ab["name"], u.cooldowns[id]]
+	if ap[team] < ab["cost"]:
 		return "Not enough Action Points (%s needs %d)." % [ab["name"], ab["cost"]]
 	return ""
 
@@ -449,8 +527,7 @@ func _valid_targets(u: Unit, id: String) -> Array[Vector2i]:
 	var max_r := _max_range(u, ab)
 	var min_r: int = ab.get("min_range", 0)
 	for c in grid.area(u.cell, max_r):
-		var d := BattleGrid.dist(u.cell, c)
-		if d < min_r:
+		if BattleGrid.dist(u.cell, c) < min_r:
 			continue
 		var other: Unit = grid.units.get(c)
 		match ab["target"]:
@@ -481,8 +558,9 @@ func _hidden_by_fog(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
 
 
 func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
+	_commit(u)
 	var ab: Dictionary = Catalog.ABILITIES[id]
-	ap -= ab["cost"]
+	ap[team] -= ab["cost"]
 	u.acted = true
 	if ab.has("cooldown"):
 		u.cooldowns[id] = ab["cooldown"]
@@ -490,6 +568,8 @@ func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
 	_clear(_range_layer)
 	_clear(_aoe_layer)
 	hud.add_log("%s's %s uses [b]%s[/b]." % [TEAM_NAMES[u.team], u.data["name"], ab["name"]])
+	if c != u.cell:
+		u.face(grid.cell_to_world(c) - u.position)
 	await _resolve(u, ab, c)
 	_after_action(u)
 
@@ -500,7 +580,7 @@ func _resolve(u: Unit, ab: Dictionary, c: Vector2i) -> void:
 		"melee":
 			await _lunge(u, c)
 		"bolt":
-			await _projectile(u.position + Vector3(0, 0.8, 0), grid.cell_to_world(c) + Vector3(0, 0.5, 0), color)
+			await _projectile(u.position + Vector3(0, 0.9, 0), grid.cell_to_world(c) + Vector3(0, 0.5, 0), color)
 
 	var radius: int = ab.get("radius", 0)
 	var cells: Array[Vector2i] = [c]
@@ -518,10 +598,6 @@ func _resolve(u: Unit, ab: Dictionary, c: Vector2i) -> void:
 			_summon_wolves(u)
 		"zone":
 			_add_zone(ab["zone"], c, radius, u.team, ab["duration"])
-		"rally":
-			var r: Unit = grid.units.get(c)
-			r.move_left += 2
-			_float(r, "+2 Move", Color(1, 0.9, 0.4))
 
 	var affects: String = ab.get("affects", "allies" if ab["target"] == "ally" else "enemies")
 	for cell in cells:
@@ -544,6 +620,8 @@ func _resolve(u: Unit, ab: Dictionary, c: Vector2i) -> void:
 			_float(t, "+%d Shield" % ab["shield"], Color(0.5, 0.85, 1.0))
 		if ab.has("status"):
 			t.statuses[ab["status"]] = ab["status_turns"]
+			if ab["status"] == "rooted":
+				t.move_left = 0
 			_float(t, Catalog.STATUS_NAMES[ab["status"]], Color(0.8, 1.0, 0.6))
 		t.refresh()
 
@@ -566,7 +644,7 @@ func _summon_wolves(u: Unit) -> void:
 			break
 		if grid.is_passable(n) and not grid.units.has(n):
 			var w := _spawn("wolf", u.team, n)
-			w.acted = true
+			w.activated = true
 			w.move_left = 0
 			w.scale = Vector3.ONE * 0.01
 			create_tween().tween_property(w, "scale", Vector3.ONE, 0.3)
@@ -644,18 +722,16 @@ func _flanked(att: Unit, t: Unit) -> bool:
 	return false
 
 
+## Troops are the army proper; summons don't count.
 func _troop_count(t: int) -> int:
 	var n := 0
 	for u in units:
-		if u.team == t and not u.is_commander() and not u.is_summon():
+		if u.team == t and not u.is_summon():
 			n += 1
 	return n
 
 
 func _apply_damage(t: Unit, amount: int, color: Color) -> void:
-	if t.is_commander() and _troop_count(t.team) > 0:
-		_float(t, "Protected", Color(0.8, 0.8, 0.8))
-		return
 	var absorbed := mini(t.shield, amount)
 	t.shield -= absorbed
 	amount -= absorbed
@@ -693,12 +769,12 @@ func _check_victory() -> void:
 		if _troop_count(t) > 0:
 			continue
 		for u in units.duplicate():
-			if u.team == t and u.is_commander():
-				_kill(u)
+			if u.team == t:
+				_kill(u)  # summons vanish with their army
 		state = State.GAME_OVER
 		_deselect()
 		var w := 1 - t
-		hud.show_game_over("%s's Commander has fallen.\n%s is victorious!" % [TEAM_NAMES[t], TEAM_NAMES[w]], TEAM_COLORS[w])
+		hud.show_game_over("%s is destroyed and its Commander falls.\n%s is victorious!" % [TEAM_NAMES[t], TEAM_NAMES[w]], TEAM_COLORS[w])
 		return
 
 
@@ -707,26 +783,24 @@ func _after_action(u: Unit) -> void:
 	if state == State.GAME_OVER:
 		return
 	state = State.IDLE
-	if is_instance_valid(u) and u in units and u.team == team:
-		_select(u)
-	else:
-		_deselect()
-		_refresh_all()
-	if mp == 0 and ap == 0:
-		hud.add_log("Out of command points - End Turn when ready.")
+	if not is_instance_valid(u) or not u in units:
+		active_unit = null
+		_begin_activation(1 - team)
+		return
+	_select(u)
+	# Nothing left for this unit to do: end its activation automatically.
+	if u.acted and reach["costs"].is_empty():
+		_end_activation()
 
 
 # --- Presentation ---------------------------------------------------------
 
-func _is_spent(u: Unit) -> bool:
-	return u.acted and (u.move_left == 0 or mp == 0)
-
-
 func _refresh_all() -> void:
-	hud.update_turn(round_num, TEAM_NAMES[team], TEAM_COLORS[team],
-		Catalog.ARCHETYPES[archetypes[team]]["name"] if archetypes[team] != "" else "", mp, ap)
+	var commander: String = Catalog.ARCHETYPES[archetypes[team]]["name"] if archetypes[team] != "" else ""
+	var status := "%s to act  -  ready: %d vs %d" % [TEAM_NAMES[team], _ready_units(0).size(), _ready_units(1).size()]
+	hud.update_turn(round_num, status, TEAM_COLORS[team], commander, mp[team], ap[team])
 	for u in units:
-		u.set_exhausted(u.team == team and _is_spent(u))
+		u.set_state_look(u.activated, u == active_unit or (u == selected and u.team == team and not u.activated))
 		u.refresh()
 	if selected:
 		hud.show_unit(_unit_info(selected), _ability_rows(selected))
@@ -736,12 +810,14 @@ func _unit_info(u: Unit) -> String:
 	var s := "%s  -  %s\nHP %d/%d    Armor %d" % [u.data["name"], TEAM_NAMES[u.team], u.hp, u.max_hp, _armor(u)]
 	if u.shield > 0:
 		s += "    Shield %d" % u.shield
-	if u.team == team:
-		s += "\nMove left %d    %s" % [u.move_left, "Has acted" if u.acted else "Ready to act"]
+	if u.activated:
+		s += "\nAlready activated this round"
+	elif u.team == team:
+		s += "\nMove left %d    %s" % [u.move_left, "Ability used" if u.acted else "Ability ready"]
+	else:
+		s += "\nWaiting to activate"
 	for tr: String in u.data.get("traits", []):
 		s += "\n" + Catalog.TRAITS[tr]
-	if u.is_commander():
-		s += "\nCannot be harmed while any troops stand. Falls when they are all gone."
 	return s
 
 
@@ -756,7 +832,7 @@ func _ability_rows(u: Unit) -> Array:
 			"%d-" % ab["min_range"] if ab.has("min_range") else "", ab["range"]]
 		rows.append({
 			"id": id, "label": label, "tooltip": "%s\n(%s)" % [ab["desc"], rng],
-			"enabled": u.team == team and _can_use(u, id) == "",
+			"enabled": _can_use(u, id) == "" and state != State.BUSY,
 			"active": id == ability_id,
 		})
 	return rows
@@ -821,7 +897,7 @@ func _float(u: Node3D, text: String, color: Color) -> void:
 	l.outline_size = 12
 	l.pixel_size = 0.005
 	add_child(l)
-	l.position = u.position + Vector3(0, 2.2, 0)
+	l.position = u.position + Vector3(0, 2.3, 0)
 	var tw := create_tween().set_parallel()
 	tw.tween_property(l, "position:y", l.position.y + 0.8, 1.0)
 	tw.tween_property(l, "modulate:a", 0.0, 0.6).set_delay(0.5)

@@ -5,11 +5,11 @@ extends Node3D
 
 enum Terrain { GRASS, FOREST, ROCK, ICE, WATER, BURNING }
 
-const WIDTH := 18
-const DEPTH := 14
+const WIDTH := 24
+const DEPTH := 18
 const STEP := 0.5  # world height per elevation level
 const NO_CELL := Vector2i(-1, -1)
-const BURN_DURATION := 4  # in half-rounds (one per player turn)
+const BURN_DURATION := 2  # rounds
 
 const INFO := {
 	Terrain.GRASS: {"name": "Grass", "cost": 1, "color": Color(0.38, 0.56, 0.29), "desc": ""},
@@ -21,7 +21,7 @@ const INFO := {
 	Terrain.WATER: {"name": "Shallow Water", "cost": 2, "color": Color(0.22, 0.42, 0.72),
 		"desc": "Low ground. Slow to wade through."},
 	Terrain.BURNING: {"name": "Burning", "cost": 1, "color": Color(0.9, 0.4, 0.12),
-		"desc": "Units starting their turn here take 3 fire damage."},
+		"desc": "Units here at the start of a round take 3 fire damage."},
 }
 
 const DIRS: Array[Vector2i] = [
@@ -41,26 +41,39 @@ func generate() -> void:
 		for z in DEPTH:
 			terrain[Vector2i(x, z)] = Terrain.GRASS
 			height[Vector2i(x, z)] = 0
-	# The left half is authored by hand and mirrored onto the right, so both sides are fair.
-	for x in range(4, 7):
-		for z in range(2, 5):
+	# The left half (x 0-11) is authored by hand and mirrored onto the right, so both sides are fair.
+	# Northern hill with a high crown.
+	for x in range(6, 10):
+		for z in range(2, 6):
 			_set_mirrored(Vector2i(x, z), Terrain.GRASS, 1)
-	_set_mirrored(Vector2i(5, 3), Terrain.GRASS, 2)
-	_set_mirrored(Vector2i(6, 3), Terrain.GRASS, 2)
-	for x in range(3, 6):
-		for z in range(9, 12):
+	for c: Vector2i in [Vector2i(7, 3), Vector2i(8, 3), Vector2i(7, 4), Vector2i(8, 4)]:
+		_set_mirrored(c, Terrain.GRASS, 2)
+	# Wooded southern hill.
+	for x in range(5, 9):
+		for z in range(12, 15):
 			_set_mirrored(Vector2i(x, z), Terrain.FOREST if (x + z) % 3 == 0 else Terrain.GRASS, 1)
-	for c: Vector2i in [Vector2i(2, 6), Vector2i(3, 6), Vector2i(2, 7), Vector2i(7, 1), Vector2i(7, 2),
-			Vector2i(8, 10), Vector2i(8, 11), Vector2i(6, 12), Vector2i(7, 12)]:
+	# Central ridge: contested high ground on the far side of the pond.
+	for x in range(10, 12):
+		for z in range(13, 16):
+			_set_mirrored(Vector2i(x, z), Terrain.GRASS, 1)
+	_set_mirrored(Vector2i(11, 14), Terrain.GRASS, 2)
+	# Forest belts.
+	for c: Vector2i in [Vector2i(3, 7), Vector2i(3, 8), Vector2i(4, 8), Vector2i(3, 9),
+			Vector2i(10, 1), Vector2i(10, 2), Vector2i(11, 1), Vector2i(4, 15), Vector2i(4, 16),
+			Vector2i(3, 16), Vector2i(9, 9), Vector2i(9, 10), Vector2i(1, 2), Vector2i(2, 2)]:
 		_set_mirrored(c, Terrain.FOREST, height[c])
-	for c: Vector2i in [Vector2i(4, 7), Vector2i(3, 2), Vector2i(6, 9)]:
+	# Rocks.
+	for c: Vector2i in [Vector2i(5, 9), Vector2i(4, 4), Vector2i(9, 7), Vector2i(2, 13), Vector2i(11, 4)]:
 		_set_mirrored(c, Terrain.ROCK, 0)
 	# Frozen pond in the middle: a ring of ice around open water.
-	for x in range(7, 9):
-		for z in range(5, 9):
+	for x in range(10, 12):
+		for z in range(7, 11):
 			_set_mirrored(Vector2i(x, z), Terrain.ICE, -1)
-	_set_mirrored(Vector2i(8, 6), Terrain.WATER, -1)
-	_set_mirrored(Vector2i(8, 7), Terrain.WATER, -1)
+	_set_mirrored(Vector2i(11, 8), Terrain.WATER, -1)
+	_set_mirrored(Vector2i(11, 9), Terrain.WATER, -1)
+	# A marshy inlet of shallow water on the south edge.
+	for c: Vector2i in [Vector2i(8, 17), Vector2i(9, 17), Vector2i(9, 16), Vector2i(10, 17)]:
+		_set_mirrored(c, Terrain.WATER, -1)
 	for c: Vector2i in terrain:
 		_build_tile(c)
 
@@ -189,7 +202,7 @@ func apply_fire(c: Vector2i) -> String:
 	return ""
 
 
-## Called once per player turn: fires burn down to grass.
+## Called once per round: fires burn down to grass.
 func tick_burning() -> void:
 	for c: Vector2i in burn_turns.keys():
 		burn_turns[c] -= 1

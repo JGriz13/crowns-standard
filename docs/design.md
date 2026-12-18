@@ -11,24 +11,30 @@ expendable pieces), **not** something to copy: the board is bigger, the terrain 
 health, spells and reactions.
 
 ## Core loop
-1. At the start of your turn the Commander gives you **Command Points**, split into
-   **Movement Points (MP)** and **Action Points (AP)**.
-2. You decide how to balance the two. Any unspent point can be converted 1:1 between MP and AP during the turn.
-3. You spend them on any of your units: moving costs MP (per tile, by terrain), and abilities cost AP.
-4. Each unit can move up to its own speed and use **one** ability per turn, so you can't put everything into one unit.
-5. End your turn. Then the opponent takes theirs.
+1. **Rounds.** At the start of each round, each Commander gets a fresh pool of **Command Points**:
+   12 **Movement Points (MP)** and 8 **Action Points (AP)**, plus any Commander bonus.
+   Unspent points can be converted 1:1 between MP and AP at any time.
+2. **Alternating activations.** Sides take turns activating **one unit at a time**: one of yours,
+   then one of theirs, and so on. If one side runs out of units, the other side activates its
+   remaining units one after another. The side that goes first alternates each round.
+3. **Activating a unit.** It can move up to its own speed (paying MP per tile, by terrain) and use
+   **one** ability (paying AP), in either order. The pool is shared by the whole army for the round,
+   so spending big on one unit leaves less for the rest.
+4. If you select a unit and press End Activation without doing anything, it **holds** for the round.
+   When a side has no points left, its remaining units hold automatically.
 
 ## Win / lose
-- The Commander is on the board. **He can't be harmed while any of his troops are still alive.**
+- **The Commander never takes the field.** He is the player: his archetype sets army-wide
+  bonuses, and his Command Points are the orders he gives.
 - **When all of a side's troops are gone, its Commander falls and that side loses.**
-- Summoned creatures (wolves, for example) don't count as troops: summons alone can't keep a Commander alive.
+- Summoned creatures (wolves, for example) don't count as troops: summons alone can't keep an army in the fight.
 
 ## Commanders (pick one per battle)
 Each commander gives the whole army one bonus:
 | Commander | Bonus |
 |---|---|
-| Swift Marshal | +3 MP per turn |
-| Archmage Regent | +2 AP per turn |
+| Swift Marshal | +4 MP per round |
+| Archmage Regent | +3 AP per round |
 | Ember Lord | Fire damage +2 |
 | Grand Tactician | Flanking: melee +2 damage when another of your units is next to the target |
 | Iron Warden | +1 Armor for all units |
@@ -53,24 +59,27 @@ playable yet.
 | Rock | — | Impassable |
 | Ice | 1 | Slippery: units standing on it take +2 damage. Fire melts it into water. |
 | Shallow Water | 2 | Low ground |
-| Burning | 1 | 3 damage to a unit that starts its turn there; burns out to grass after a round |
+| Burning | 1 | 3 damage at the start of each round to a unit standing in it; burns out to grass after 2 rounds |
 
 **Elevation:** climbing costs +1 MP per level. Ranged attacks and spells from higher ground deal
 +1 damage per level of height advantage, and rangers on high ground get +1 range.
 
 ## Art direction
 Real 3D viewed through an orthographic isometric camera. This gives true high and low ground and
-lets the camera rotate in 90° steps. Placeholder primitives for now; later, stylized low-poly models
-or pre-rendered sprites.
+lets the camera rotate in 90° steps. Each class has its own figure built from simple shapes
+(`scripts/battle/unit_model.gd`): the wizard's pointed hat and orb staff, the cleric's mitre and mace,
+the paladin's plate armour with kite shield and sword, the ranger's hood, cloak, longbow and quiver,
+the druid's antler crown and leafy staff, and a wolf. Team colour is on the cloth (robes, tabards,
+cloaks) and the base ring. These are placeholders: later they can be swapped for real `.glb` models.
 
 ## Scope of the first playable
-- One 18×14 battlefield, mirrored so both sides are fair: hills, forests, rocks, a frozen pond.
+- One 24×18 battlefield, mirrored so both sides are fair: two hills, a central ridge, forests, rocks,
+  a frozen pond and a marshy inlet.
 - Two-player hotseat (both players on one computer).
-- Each side: Commander, Paladin, Wizard, Cleric, Ranger, Druid.
+- Each side: Paladin, Wizard, Cleric, Ranger, Druid. **No pawns**: only summoned creatures fill that role.
 
 ## Open questions
-- **Pawns:** right now wolf summons fill the "pawn" role. Should there also be basic troops in the starting army?
-- **Commander's actions:** should the Commander only give orders (off-board), or fight on the board as now?
+- **Commander orders:** should Commanders also have a few army-wide orders to spend points on (for example a rally or a volley signal)?
 - **Ranks:** how do ranks work? Unlocked over a campaign, or picked with an army-points budget before battle?
 - **Opponent:** an AI opponent, online play, or both?
 - **Line of sight:** should rocks and forests block targeting?

@@ -31,8 +31,8 @@ func _ready() -> void:
 
 # --- Public API -----------------------------------------------------------
 
-func update_turn(round_num: int, team_name: String, color: Color, commander: String, mp: int, ap: int) -> void:
-	_turn_label.text = "Round %d  -  %s  (%s)" % [round_num, team_name, commander]
+func update_turn(round_num: int, status: String, color: Color, commander: String, mp: int, ap: int) -> void:
+	_turn_label.text = "Round %d  -  %s   [%s]" % [round_num, status, commander]
 	_turn_label.modulate = color.lightened(0.35)
 	_points_label.text = "Movement %d   |   Action %d" % [mp, ap]
 
@@ -120,8 +120,9 @@ func _build_top_bar() -> void:
 	row.add_child(to_ap)
 
 	row.add_child(_spacer())
-	var end := _button("End Turn", func(): end_turn_pressed.emit())
-	end.custom_minimum_size = Vector2(140, 40)
+	var end := _button("End Activation", func(): end_turn_pressed.emit())
+	end.tooltip_text = "Finish this unit's activation. With nothing done yet, the selected unit holds."
+	end.custom_minimum_size = Vector2(160, 40)
 	row.add_child(end)
 
 
@@ -179,7 +180,7 @@ func _build_hover() -> void:
 
 func _build_help() -> void:
 	var help := Label.new()
-	help.text = "LMB select / move / target   RMB or Esc cancel   1-4 abilities   Tab next unit   WASD pan   Q/E rotate   Wheel zoom"
+	help.text = "LMB select / move / target   RMB or Esc cancel   1-4 abilities   Tab next ready unit   WASD pan   Q/E rotate   Wheel zoom"
 	help.modulate = Color(1, 1, 1, 0.7)
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(help)

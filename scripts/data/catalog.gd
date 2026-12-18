@@ -1,6 +1,8 @@
 class_name Catalog
 extends RefCounted
 ## All tunable game data: commanders, unit classes, abilities. Balance numbers live here.
+## The Commander never takes the field: he is the player, choosing an archetype and spending
+## the army's Command Points. Durations and cooldowns are counted in rounds.
 ##
 ## Ability fields:
 ##   cost      AP cost              range / min_range   Chebyshev tiles
@@ -12,8 +14,8 @@ extends RefCounted
 ##   pierce    ignores armor        fx   "melee" | "bolt" | "none"
 
 const ARCHETYPES := {
-	"marshal": {"name": "Swift Marshal", "desc": "+3 Movement Points every turn.", "mp_bonus": 3},
-	"archmage": {"name": "Archmage Regent", "desc": "+2 Action Points every turn.", "ap_bonus": 2},
+	"marshal": {"name": "Swift Marshal", "desc": "+4 Movement Points every round.", "mp_bonus": 4},
+	"archmage": {"name": "Archmage Regent", "desc": "+3 Action Points every round.", "ap_bonus": 3},
 	"ember": {"name": "Ember Lord", "desc": "Your fire damage is +2."},
 	"tactician": {"name": "Grand Tactician",
 		"desc": "Flanking: melee attacks deal +2 when another of your units is next to the target."},
@@ -21,8 +23,6 @@ const ARCHETYPES := {
 }
 
 const UNITS := {
-	"commander": {"name": "Commander", "hp": 20, "armor": 1, "move": 3, "color": Color(1.0, 0.82, 0.25),
-		"abilities": ["strike", "rally"]},
 	"paladin": {"name": "Paladin", "hp": 22, "armor": 2, "move": 4, "color": Color(0.95, 0.95, 0.85),
 		"abilities": ["strike", "smite", "lay_on_hands"], "traits": ["aura"]},
 	"wizard": {"name": "Wizard", "hp": 12, "armor": 0, "move": 4, "color": Color(0.4, 0.3, 0.95),
@@ -55,8 +55,6 @@ const ABILITIES := {
 		"damage": 3, "fx": "melee", "desc": "Crack a skull for the faith."},
 	"bite": {"name": "Bite", "cost": 1, "range": 1, "target": "enemy", "kind": "melee",
 		"damage": 3, "fx": "melee", "desc": "Savage jaws."},
-	"rally": {"name": "Rally", "cost": 2, "range": 3, "target": "ally", "effect": "rally", "fx": "none",
-		"desc": "An ally within 3 gains +2 movement this turn."},
 	# --- Paladin ---
 	"smite": {"name": "Divine Smite", "cost": 3, "range": 1, "target": "enemy", "kind": "melee",
 		"school": "radiant", "damage": 8, "cooldown": 2, "fx": "melee",
@@ -79,11 +77,11 @@ const ABILITIES := {
 	"heal": {"name": "Heal", "cost": 2, "range": 3, "target": "ally", "heal": 6, "fx": "none",
 		"desc": "Restore 6 HP to an ally within 3."},
 	"sanctuary": {"name": "Sanctuary", "cost": 3, "range": 3, "target": "tile", "radius": 1,
-		"effect": "zone", "zone": "sanctuary", "duration": 4, "cooldown": 3, "fx": "none",
-		"desc": "Hallowed 3x3 ground for 2 rounds: your units inside heal 2 each turn and take 1 less damage."},
+		"effect": "zone", "zone": "sanctuary", "duration": 2, "cooldown": 3, "fx": "none",
+		"desc": "Hallowed 3x3 ground for 2 rounds: your units inside heal 2 each round and take 1 less damage."},
 	"shield_of_faith": {"name": "Shield of Faith", "cost": 2, "range": 3, "target": "ally",
 		"status": "faith", "status_turns": 2, "fx": "none",
-		"desc": "+2 Armor to an ally until the end of your next turn."},
+		"desc": "+2 Armor to an ally for 2 rounds."},
 	# --- Ranger ---
 	"shoot": {"name": "Shoot", "cost": 1, "range": 6, "min_range": 2, "target": "enemy", "kind": "ranged",
 		"damage": 4, "fx": "bolt", "desc": "Loose an arrow. Range 2-6 (+1 from high ground)."},
@@ -91,15 +89,15 @@ const ABILITIES := {
 		"kind": "ranged", "damage": 3, "cooldown": 2, "fx": "bolt",
 		"desc": "Rain arrows on a 3x3 area: 3 damage to every enemy inside."},
 	"fog_cloud": {"name": "Fog Cloud", "cost": 2, "range": 5, "target": "tile", "radius": 1,
-		"effect": "zone", "zone": "fog", "duration": 4, "cooldown": 3, "fx": "none",
+		"effect": "zone", "zone": "fog", "duration": 2, "cooldown": 3, "fx": "none",
 		"desc": "Thick fog on a 3x3 area for 2 rounds: units inside can't be targeted from more than 1 tile away."},
 	# --- Druid ---
 	"thorn_lash": {"name": "Thorn Lash", "cost": 1, "range": 3, "target": "enemy", "kind": "spell",
 		"school": "nature", "damage": 3, "fx": "bolt", "desc": "A whip of thorns. 3 damage."},
 	"entangle": {"name": "Entangle", "cost": 2, "range": 4, "target": "tile", "radius": 1,
 		"status": "rooted", "status_turns": 1, "cooldown": 2, "fx": "none",
-		"desc": "Grasping vines: enemies in a 3x3 area cannot move on their next turn."},
+		"desc": "Grasping vines: enemies in a 3x3 area cannot move during their next activation."},
 	"summon_wolves": {"name": "Summon Wolves", "cost": 4, "range": 0, "target": "self",
 		"effect": "summon", "cooldown": 4, "fx": "none",
-		"desc": "Call 2 wolves to adjacent tiles. They act next turn. Summons don't count as troops."},
+		"desc": "Call 2 wolves to adjacent tiles. They activate from next round. Summons don't count as troops."},
 }

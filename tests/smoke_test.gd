@@ -1,5 +1,5 @@
 extends SceneTree
-## Headless rules check. Run:
+## Headless rules check. Run from the project folder:
 ##   Godot_console.exe --headless --path . -s tests/smoke_test.gd
 
 var failures := 0
@@ -25,64 +25,77 @@ func find(t: int, type_id: String) -> Unit:
 	return null
 
 
+func hold(u: Unit) -> void:
+	b._select(u)
+	b._end_activation()
+
+
 func _run() -> void:
 	b = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(b)
 	await process_frame
+	check(b.units.size() == 10 and find(0, "commander") == null, "5 specialists per side, no commander on the board")
 	b._on_archetype_chosen("marshal")
 	b._on_archetype_chosen("ember")
-	check(b.team == 0 and b.mp == 9 and b.ap == 6, "Turn 1: Azure gets 6+3 MP (Swift Marshal) and 6 AP")
+	check(b.round_num == 1 and b.team == 0, "Round 1: Azure activates first")
+	check(b.mp[0] == 16 and b.ap[0] == 8 and b.mp[1] == 12, "Per-round pools: 12+4 MP (Swift Marshal) vs 12 MP, 8 AP")
 
-	# Movement spends MP and the unit's own move allowance.
+	# Moving commits the activation to that unit.
 	var pal := find(0, "paladin")
 	b._select(pal)
-	await b._move(pal, Vector2i(2, 8))
-	check(pal.cell == Vector2i(2, 8) and b.mp == 8 and pal.move_left == 3, "Paladin walks one tile for 1 MP")
+	await b._move(pal, Vector2i(3, 10))
+	check(pal.cell == Vector2i(3, 10) and b.mp[0] == 15 and b.active_unit == pal, "Paladin moves 1 tile for 1 MP and becomes the active unit")
+	check(b._can_use(find(0, "wizard"), "magic_missile") != "", "Other units can't act mid-activation")
 
-	# Melee damage: 4 strike - 0 armor.
 	var rr := find(1, "ranger")
-	b.grid.move_unit(rr, Vector2i(3, 8))
+	b.grid.move_unit(rr, Vector2i(4, 10))
 	rr.position = b.grid.cell_to_world(rr.cell)
 	await b._use_ability(pal, "strike", rr.cell)
-	check(rr.hp == 10 and b.ap == 5 and pal.acted, "Strike deals 4 to the ranger and costs 1 AP")
-	check(b._can_use(pal, "smite") != "", "A unit can only act once per turn")
+	check(rr.hp == 10 and b.ap[0] == 7, "Strike deals 4 and costs 1 AP")
+	check(b.team == 0 and b.active_unit == pal, "Activation continues while the paladin can still move")
+	b._end_activation()
+	check(pal.activated and b.team == 1, "End Activation passes play to Crimson")
+
+	hold(find(1, "druid"))
+	check(b.team == 0 and find(1, "druid").activated, "Crimson's druid holds; play alternates back to Azure")
 
 	# Ranger disengages when an enemy steps adjacent.
 	var cleric := find(0, "cleric")
 	var before := rr.cell
 	b._select(cleric)
-	await b._move(cleric, Vector2i(2, 9))
-	check(rr.cell != before and not rr.disengage_ready, "Ranger disengages when the cleric moves next to it")
-	check(BattleGrid.dist(rr.cell, cleric.cell) >= 2, "Disengage puts distance between them")
+	await b._move(cleric, Vector2i(3, 11))
+	check(rr.cell != before and BattleGrid.dist(rr.cell, cleric.cell) >= 2, "Enemy ranger disengages from the cleric")
+	b._end_activation()
+	hold(find(1, "wizard"))
 
-	# Fireball ignites forest.
+	# Fireball ignites forest and goes on cooldown.
 	var wiz := find(0, "wizard")
-	check(Vector2i(2, 6) in b._valid_targets(wiz, "fireball"), "Fireball can target the forest at range 2")
-	await b._use_ability(wiz, "fireball", Vector2i(2, 6))
-	check(b.grid.terrain[Vector2i(2, 6)] == BattleGrid.Terrain.BURNING, "Fireball sets the forest ablaze")
-	check(b.ap == 1 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 4 AP and goes on cooldown")
-	check(b.grid.apply_fire(Vector2i(7, 5)) == "melted" and b.grid.terrain[Vector2i(7, 5)] == BattleGrid.Terrain.WATER, "Fire melts ice into water")
+	b._select(wiz)
+	check(Vector2i(3, 8) in b._valid_targets(wiz, "fireball"), "Fireball can target the forest at range 2")
+	await b._use_ability(wiz, "fireball", Vector2i(3, 8))
+	check(b.grid.terrain[Vector2i(3, 8)] == BattleGrid.Terrain.BURNING, "Fireball sets the forest ablaze")
+	check(b.ap[0] == 3 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 4 AP; 2-round cooldown")
+	b._end_activation()
 
-	# Cover halves ranged damage; high ground adds damage.
-	var shoot: Dictionary = Catalog.ABILITIES["shoot"]
+	# Cover halves ranged damage.
 	var rw := find(1, "wizard")
-	var target_forest := Vector2i(8, 10)
-	b.grid.move_unit(rw, target_forest)
-	var rng := find(0, "ranger")
-	check(b._compute_damage(rng, rw, shoot) == 2, "Shooting into forest cover halves 4 to 2")
+	b.grid.move_unit(rw, Vector2i(10, 12))
+	b.grid.terrain[Vector2i(10, 12)] = BattleGrid.Terrain.FOREST
+	check(b._compute_damage(find(0, "ranger"), rw, Catalog.ABILITIES["shoot"]) == 2, "Shooting into forest cover halves 4 to 2")
 
-	# Turn passes to the other side.
-	b._end_turn()
-	check(b.team == 1 and b.mp == 6 and b.ap == 6, "Turn passes to Crimson with base points")
+	# Hold everything else; the round ends and Crimson goes first in round 2.
+	var guard := 0
+	while b.round_num == 1 and guard < 20:
+		guard += 1
+		var ready: Array[Unit] = b._ready_units(b.team)
+		hold(ready[0])
+	check(b.round_num == 2 and b.team == 1, "Round 2 starts with Crimson moving first")
+	check(wiz.cooldowns.get("fireball", 0) == 1 and not pal.activated, "New round: cooldowns tick and units are ready again")
 
-	# The commander is protected while troops remain.
-	var rc := find(1, "commander")
-	b._apply_damage(rc, 50, Color.WHITE)
-	check(rc.hp == rc.max_hp, "Commander can't be harmed while troops stand")
-
-	# Summons don't keep a commander alive; losing all troops ends the game.
-	b._select(find(1, "druid"))
-	await b._use_ability(find(1, "druid"), "summon_wolves", find(1, "druid").cell)
+	# Summons don't keep an army alive.
+	var druid := find(1, "druid")
+	b._select(druid)
+	await b._use_ability(druid, "summon_wolves", druid.cell)
 	check(find(1, "wolf") != null, "Druid summons wolves")
 	for type_id in ["paladin", "wizard", "cleric", "ranger", "druid"]:
 		var u := find(1, type_id)

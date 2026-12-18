@@ -13,7 +13,7 @@ var _yaw := 45.0
 func _ready() -> void:
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 15.0
+	camera.size = 21.0
 	camera.near = 0.1
 	camera.far = 200.0
 	add_child(camera)
@@ -39,9 +39,9 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			camera.size = clampf(camera.size - 1.0, 6.0, 30.0)
+			camera.size = clampf(camera.size - 1.0, 6.0, 36.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			camera.size = clampf(camera.size + 1.0, 6.0, 30.0)
+			camera.size = clampf(camera.size + 1.0, 6.0, 36.0)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_Q:
 			_rotate_by(-90.0)
