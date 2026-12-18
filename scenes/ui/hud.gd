@@ -68,7 +68,7 @@ func set_hover(text: String) -> void:
 
 
 func show_mode_select() -> void:
-	_open_overlay("Fantastrat", Color(0.9, 0.85, 0.6))
+	_open_overlay("Crown's Standard", Color(0.9, 0.85, 0.6))
 	for opt: Array in [["ai_tactical", "Play vs AI  (Tactical)
 The computer reads threats, focuses fire and keeps fragile units out of reach."],
 			["ai_greedy", "Play vs AI  (Easy)

@@ -1,4 +1,4 @@
-# Fantastrat
+# Crown's Standard
 
 Built with Godot 4.7.2 (standard build, GDScript).
 

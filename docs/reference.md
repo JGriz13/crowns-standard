@@ -1,4 +1,4 @@
-# Fantastrat — Rules Reference (as built, commit ba194a2)
+# Crown's Standard — Rules Reference (as built, commit ba194a2)
 
 All numbers come from `scripts/data/catalog.gd` and `scenes/battle/battle.gd`.
 Ranges are in tiles, counting diagonals as 1 ("r2–6" = 2 to 6 tiles away).

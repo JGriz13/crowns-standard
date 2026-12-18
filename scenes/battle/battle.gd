@@ -95,7 +95,7 @@ func _ready() -> void:
 				c = Vector2i(BattleGrid.WIDTH - 1 - c.x, c.y)
 			_spawn(entry[0], t, c)
 
-	hud.add_log("[b]Fantastrat[/b]")
+	hud.add_log("[b]Crown's Standard[/b]")
 	hud.show_mode_select()
 
 

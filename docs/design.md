@@ -1,4 +1,4 @@
-# Fantastrat — Game Design Doc
+# Crown's Standard — Game Design Doc
 
 ## Pitch
 A turn-based tactics game on an isometric 3D battlefield, set in a high-magic, D&D-style world.
