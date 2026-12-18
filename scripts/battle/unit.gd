@@ -1,5 +1,8 @@
 class_name Unit
 extends Node3D
+
+## Physics layer of unit click bodies (tiles stay on layer 1).
+const PICK_LAYER := 2
 ## One piece on the battlefield. Holds per-battle state; rules live in battle.gd.
 
 var type_id := ""
@@ -94,6 +97,8 @@ func _build(team_color: Color) -> void:
 	shape.position.y = 0.6
 	pick.add_child(shape)
 	pick.set_meta("unit", self)
+	pick.collision_layer = PICK_LAYER
+	pick.collision_mask = 0
 	add_child(pick)
 
 	_shield_mesh = MeshInstance3D.new()

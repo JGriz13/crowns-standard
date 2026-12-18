@@ -7,7 +7,8 @@ extends SceneTree
 ##
 ## Commands:
 ##   click X Y | rclick X Y | move X Y    mouse at window pixel X,Y
-##   clickcell X Z                        left-click the centre of grid cell (X, Z)
+##   clickcell X Z                        left-click a visible part of grid cell (X, Z)
+##   movecell X Z                         hover a visible part of grid cell (X, Z)
 ##   key NAME                             e.g. key 1, key ESCAPE, key TAB
 ##   wait SECONDS
 ##   shot NAME                            save a screenshot to <control_dir>/NAME.png
@@ -44,8 +45,10 @@ func _run() -> void:
 					await _click(Vector2(float(p[1]), float(p[2])), MOUSE_BUTTON_LEFT if p[0] == "click" else MOUSE_BUTTON_RIGHT)
 				"move":
 					_move(Vector2(float(p[1]), float(p[2])))
+				"movecell":
+					_move(_aim_cell(Vector2i(int(p[1]), int(p[2]))))
 				"clickcell":
-					await _click(_cell_screen(Vector2i(int(p[1]), int(p[2]))), MOUSE_BUTTON_LEFT)
+					await _click(_aim_cell(Vector2i(int(p[1]), int(p[2]))), MOUSE_BUTTON_LEFT)
 				"key":
 					await _key(p[1])
 				"wait":
@@ -66,6 +69,16 @@ func _run() -> void:
 
 func _cell_screen(c: Vector2i) -> Vector2:
 	return b.rig.camera.unproject_position(b.grid.cell_to_world(c))
+
+
+## Like a player, aim at a part of the tile that is actually visible and picks it.
+func _aim_cell(c: Vector2i) -> Vector2:
+	for off in [Vector3.ZERO, Vector3(0.3, 0, 0.3), Vector3(-0.3, 0, 0.3), Vector3(0.3, 0, -0.3),
+			Vector3(-0.3, 0, -0.3), Vector3(0, 0, 0.35), Vector3(0.35, 0, 0), Vector3(0, 0, -0.35), Vector3(-0.35, 0, 0)]:
+		var sp: Vector2 = b.rig.camera.unproject_position(b.grid.cell_to_world(c) + off)
+		if b._pick(sp) == c:
+			return sp
+	return _cell_screen(c)
 
 
 func _move(pos: Vector2) -> void:

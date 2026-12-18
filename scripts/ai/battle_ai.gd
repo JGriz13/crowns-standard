@@ -222,6 +222,9 @@ func _ability_value(u: Unit, ab: Dictionary, c: Vector2i) -> float:
 		if not hit:
 			continue
 		var w: float = VALUE[t.type_id]
+		# Never spend limited heals, shields or blessings on summoned creatures.
+		if t.is_summon() and not enemy and not ab.has("damage"):
+			continue
 		if ab.has("damage"):
 			var pool := t.hp + t.shield
 			var d := mini(b._compute_damage(u, t, ab), pool)

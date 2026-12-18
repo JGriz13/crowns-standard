@@ -23,8 +23,8 @@ static func color(c: Color, glow := false) -> StandardMaterial3D:
 
 
 ## Flat unshaded overlay used for tile highlights. Pass cached=false if you will animate it.
-static func overlay(c: Color, cached := true) -> StandardMaterial3D:
-	var key := "o%s" % c.to_html()
+static func overlay(c: Color, cached := true, on_top := false) -> StandardMaterial3D:
+	var key := "o%s%s" % [c.to_html(), on_top]
 	if cached and _cache.has(key):
 		return _cache[key]
 	var m := StandardMaterial3D.new()
@@ -32,6 +32,10 @@ static func overlay(c: Color, cached := true) -> StandardMaterial3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.albedo_color = c
+	if on_top:
+		# Draw through fog clouds and zone overlays so aiming previews are never hidden.
+		m.no_depth_test = true
+		m.render_priority = 5
 	if cached:
 		_cache[key] = m
 	return m

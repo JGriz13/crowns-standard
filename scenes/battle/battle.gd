@@ -55,6 +55,7 @@ var ai_teams: Array[bool] = [false, false]  # which sides the computer plays
 var _ai: BattleAI = null
 var _ai_busy := false
 var _setup_team := 0
+var _last_mouse := Vector2(-1, -1)
 var _targets: Array[Vector2i] = []
 var _range_layer: Node3D
 var _aoe_layer: Node3D
@@ -343,19 +344,79 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_ability_pressed(list[i])
 
 
+## Work out which cell the player means under the cursor.
+## Candidates, front to back: every unit body the ray passes through, then the tile whose top
+## surface the ray lands on (side faces of raised tiles are ignored, so a hill in front never
+## swallows a click meant for the tile behind it). The first candidate that makes sense for
+## what the player is doing wins: a valid target while aiming, a reachable tile or another unit
+## when a unit is selected.
 func _pick(screen_pos: Vector2) -> Vector2i:
+	_last_mouse = screen_pos
+	var cands := _pick_candidates(screen_pos)
+	if cands.is_empty():
+		return BattleGrid.NO_CELL
+	if state == State.TARGETING:
+		for c in cands:
+			if c in _targets:
+				return c
+	elif state == State.IDLE and selected:
+		for c in cands:
+			var u: Unit = grid.units.get(c)
+			if reach.get("costs", {}).has(c) or (u != null and u != selected):
+				return c
+	return cands[0]
+
+
+func _pick_candidates(screen_pos: Vector2) -> Array[Vector2i]:
 	var cam := rig.camera
 	var from := cam.project_ray_origin(screen_pos)
-	var query := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(screen_pos) * 500.0)
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if hit.is_empty():
+	var dir := cam.project_ray_normal(screen_pos)
+	var out: Array[Vector2i] = []
+	# Unit bodies (collision layer 2), nearest first.
+	var exclude: Array[RID] = []
+	for i in 4:
+		var q := PhysicsRayQueryParameters3D.create(from, from + dir * 500.0, Unit.PICK_LAYER, exclude)
+		var hit := get_world_3d().direct_space_state.intersect_ray(q)
+		if hit.is_empty():
+			break
+		var col: Object = hit["collider"]
+		exclude.append(hit["rid"])
+		if col.has_meta("unit") and is_instance_valid(col.get_meta("unit")):
+			var c: Vector2i = (col.get_meta("unit") as Unit).cell
+			if not c in out:
+				out.append(c)
+	var tile := _pick_tile(screen_pos)
+	if tile != BattleGrid.NO_CELL and not tile in out:
+		out.append(tile)
+	return out
+
+
+## The nearest tile whose top surface the cursor ray crosses inside that tile's square.
+func _pick_tile(screen_pos: Vector2) -> Vector2i:
+	var cam := rig.camera
+	var from := cam.project_ray_origin(screen_pos)
+	var dir := cam.project_ray_normal(screen_pos)
+	if absf(dir.y) < 0.0001:
 		return BattleGrid.NO_CELL
-	var col: Object = hit["collider"]
-	if col.has_meta("unit"):
-		return (col.get_meta("unit") as Unit).cell
-	if col.has_meta("cell"):
-		return col.get_meta("cell")
-	return BattleGrid.NO_CELL
+	var best_t := INF
+	var best := BattleGrid.NO_CELL
+	for c: Vector2i in grid.terrain:
+		var t := (grid.top_y(c) - from.y) / dir.y
+		if t <= 0.0 or t >= best_t:
+			continue
+		var p := from + dir * t
+		if absf(p.x - c.x) <= 0.5 and absf(p.z - c.y) <= 0.5:
+			best_t = t
+			best = c
+	return best
+
+
+## Re-evaluate the hover readout after the board changes under a still mouse.
+func _rehover() -> void:
+	if rig == null or state == State.SETUP or not is_inside_tree():
+		return
+	hover = BattleGrid.NO_CELL
+	_update_hover(_pick(_last_mouse))
 
 
 func _on_click(c: Vector2i) -> void:
@@ -466,7 +527,7 @@ func _update_hover(c: Vector2i) -> void:
 		var radius: int = ab.get("radius", 0)
 		if radius > 0:
 			for a in grid.area(c, radius):
-				_make_marker(a, AREA_COLOR, _aoe_layer)
+				_make_marker(a, AREA_COLOR, _aoe_layer, true)
 		var t: Unit = grid.units.get(c)
 		if t and ab.has("damage") and radius == 0:
 			text += "\n>> %s would deal %d damage" % [ab["name"], _compute_damage(selected, t, ab)]
@@ -562,7 +623,7 @@ func _on_ability_pressed(id: String) -> void:
 	elif ab["target"] == "empty":
 		color = Color(0.7, 0.4, 1.0, 0.45)
 	elif ab["target"] == "tile":
-		color = Color(1.0, 0.9, 0.4, 0.25)
+		color = Color(1.0, 1.0, 1.0, 0.28)  # white: distinct from Sanctuary gold and move blue
 	_show_cells(_targets, color)
 	if _targets.is_empty():
 		hud.add_log("No valid targets for %s." % ab["name"])
@@ -936,6 +997,8 @@ func _refresh_all() -> void:
 		u.refresh()
 	if selected:
 		hud.show_unit(_unit_info(selected), _ability_rows(selected))
+	if _last_mouse.x >= 0.0:
+		_rehover()
 
 
 func _unit_info(u: Unit) -> String:
@@ -992,12 +1055,12 @@ func _describe_cell(c: Vector2i) -> String:
 	return s
 
 
-func _make_marker(c: Vector2i, color: Color, parent: Node3D) -> MeshInstance3D:
+func _make_marker(c: Vector2i, color: Color, parent: Node3D, on_top := false) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(0.9, 0.9)
 	m.mesh = plane
-	m.material_override = Mats.overlay(color)
+	m.material_override = Mats.overlay(color, true, on_top)
 	parent.add_child(m)
 	m.position = grid.cell_to_world(c) + Vector3(0, 0.02, 0)
 	return m

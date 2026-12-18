@@ -148,6 +148,32 @@ func _run() -> void:
 	b._check_victory()
 	check(b.state == b.State.GAME_OVER, "Crimson loses when all its troops fall, wolves notwithstanding")
 
+	# Picking: every tile has a visible spot that picks it, from all four camera angles.
+	var pb: Node = load("res://scenes/battle/battle.tscn").instantiate()
+	root.add_child(pb)
+	await process_frame
+	pb.start_battle("warden", "ember")
+	var worst := 1.0
+	for turn in 4:
+		pb.rig.rotation_degrees.y = 45.0 + 90.0 * turn
+		await process_frame
+		var ok := 0
+		for cell: Vector2i in pb.grid.terrain:
+			var found := false
+			for ox in [-0.35, 0.0, 0.35]:
+				for oz in [-0.35, 0.0, 0.35]:
+					var sp: Vector2 = pb.rig.camera.unproject_position(pb.grid.cell_to_world(cell) + Vector3(ox, 0, oz))
+					if pb._pick_tile(sp) == cell:
+						found = true
+			if found:
+				ok += 1
+		worst = minf(worst, float(ok) / pb.grid.terrain.size())
+	check(worst >= 0.99, "Every tile has a clickable visible spot from every camera angle (worst %.1f%%)" % (worst * 100.0))
+	var some: Unit = pb.units[0]
+	var usp: Vector2 = pb.rig.camera.unproject_position(some.position + Vector3(0, 0.7, 0))
+	check(pb._pick_candidates(usp)[0] == some.cell, "Clicking a unit's body picks the unit")
+	pb.queue_free()
+
 	# The AI can play a stretch of a real battle without errors.
 	var b2: Node = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(b2)
