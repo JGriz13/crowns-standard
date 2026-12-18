@@ -14,8 +14,9 @@ const BURN_DURATION := 2  # rounds
 const INFO := {
 	Terrain.GRASS: {"name": "Grass", "cost": 1, "color": Color(0.38, 0.56, 0.29), "desc": ""},
 	Terrain.FOREST: {"name": "Forest", "cost": 2, "color": Color(0.24, 0.42, 0.2),
-		"desc": "Cover: halves ranged damage. Fire ignites it."},
-	Terrain.ROCK: {"name": "Rock", "cost": -1, "color": Color(0.46, 0.44, 0.42), "desc": "Impassable."},
+		"desc": "Cover: +1 Armor against ranged attacks and spells for units in it or just behind it. Fire ignites it."},
+	Terrain.ROCK: {"name": "Rock", "cost": -1, "color": Color(0.46, 0.44, 0.42),
+		"desc": "Impassable. Blocks line of sight."},
 	Terrain.ICE: {"name": "Ice", "cost": 1, "color": Color(0.78, 0.9, 0.97),
 		"desc": "Slippery: units here take +2 damage. Fire melts it."},
 	Terrain.WATER: {"name": "Shallow Water", "cost": 2, "color": Color(0.22, 0.42, 0.72),
@@ -34,6 +35,8 @@ var height := {}      # Vector2i -> int (-1 low ground .. 2 high ground)
 var burn_turns := {}  # Vector2i -> int
 var units := {}       # Vector2i -> Unit
 var _tiles := {}      # Vector2i -> Node3D
+var _los_cache := {}   # Vector4i(a, b) -> bool. Rocks never change, so this never goes stale.
+var _cover_cache := {} # Vector4i(a, b) -> bool. Cleared whenever terrain changes (fire).
 
 
 func generate() -> void:
@@ -128,6 +131,80 @@ func step_cost(a: Vector2i, b: Vector2i) -> int:
 	return INFO[terrain[b]]["cost"] + maxi(0, height[b] - height[a])
 
 
+# --- Line of sight --------------------------------------------------------
+
+## The cells a straight line between the centres of a and b passes through, excluding both ends.
+## Each entry is an Array of candidate cells: usually one, two when the line runs exactly along
+## a cell edge or corner (then it is only blocked if every candidate blocks).
+func line_between(a: Vector2i, b: Vector2i) -> Array:
+	var out := []
+	var steps := dist(a, b) * 4
+	var last: Array[Vector2i] = []
+	for i in range(1, steps):
+		var p := Vector2(a).lerp(Vector2(b), float(i) / steps)
+		var cands: Array[Vector2i] = []
+		for x in _axis_candidates(p.x):
+			for y in _axis_candidates(p.y):
+				var c := Vector2i(x, y)
+				if c != a and c != b:
+					cands.append(c)
+		if not cands.is_empty() and cands != last:
+			out.append(cands)
+			last = cands
+	return out
+
+
+static func _axis_candidates(v: float) -> Array[int]:
+	var f := v - floorf(v)
+	if absf(f - 0.5) < 0.001:
+		return [floori(v), ceili(v)]
+	return [roundi(v)]
+
+
+## Boulders are round (radius ~0.45 as drawn); a line clips one only if it passes this close
+## to its centre. Matches what the player sees, so shots can graze past a boulder's edge.
+const BOULDER_RADIUS := 0.4
+
+
+## True unless a boulder stands between a and b.
+func has_los(a: Vector2i, b: Vector2i) -> bool:
+	var key := Vector4i(a.x, a.y, b.x, b.y)
+	if _los_cache.has(key):
+		return _los_cache[key]
+	var clear := true
+	var pa := Vector2(a)
+	var pb := Vector2(b)
+	for x in range(mini(a.x, b.x), maxi(a.x, b.x) + 1):
+		for z in range(mini(a.y, b.y), maxi(a.y, b.y) + 1):
+			var c := Vector2i(x, z)
+			if c == a or c == b or terrain[c] != Terrain.ROCK:
+				continue
+			if Geometry2D.get_closest_point_to_segment(Vector2(c), pa, pb).distance_to(Vector2(c)) < BOULDER_RADIUS:
+				clear = false
+				break
+		if not clear:
+			break
+	_los_cache[key] = clear
+	return clear
+
+
+## True when the target at b stands in a forest or directly behind one, as seen from a.
+func has_cover(a: Vector2i, b: Vector2i) -> bool:
+	if terrain[b] == Terrain.FOREST:
+		return true
+	var key := Vector4i(a.x, a.y, b.x, b.y)
+	if _cover_cache.has(key):
+		return _cover_cache[key]
+	var covered := false
+	var line := line_between(a, b)
+	if not line.is_empty():
+		for c: Vector2i in line[line.size() - 1]:
+			if terrain[c] == Terrain.FOREST and dist(c, b) <= 1:
+				covered = true
+	_cover_cache[key] = covered
+	return covered
+
+
 # --- Occupancy ------------------------------------------------------------
 
 func place_unit(u: Unit, c: Vector2i) -> void:
@@ -215,6 +292,7 @@ func tick_burning() -> void:
 # --- Visuals --------------------------------------------------------------
 
 func _build_tile(c: Vector2i) -> void:
+	_cover_cache.clear()
 	if _tiles.has(c):
 		_tiles[c].queue_free()
 	var root := Node3D.new()

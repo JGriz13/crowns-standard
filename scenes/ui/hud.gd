@@ -6,6 +6,7 @@ signal end_turn_pressed
 signal ability_pressed(id: String)
 signal shift_points(to_movement: bool)
 signal archetype_chosen(id: String)
+signal mode_chosen(mode: String)
 signal restart_pressed
 
 var _turn_label: Label
@@ -64,6 +65,20 @@ func add_log(msg: String) -> void:
 func set_hover(text: String) -> void:
 	_hover.text = text
 	_hover_panel.visible = text != ""
+
+
+func show_mode_select() -> void:
+	_open_overlay("Fantastrat", Color(0.9, 0.85, 0.6))
+	for opt: Array in [["ai_tactical", "Play vs AI  (Tactical)
+The computer reads threats, focuses fire and keeps fragile units out of reach."],
+			["ai_greedy", "Play vs AI  (Easy)
+The computer grabs whatever looks best right now."],
+			["hotseat", "Two Players
+Take turns on this computer."]]:
+		var mode: String = opt[0]
+		var b := _button(opt[1], func(): mode_chosen.emit(mode))
+		b.custom_minimum_size = Vector2(560, 64)
+		_overlay_box.add_child(b)
 
 
 func show_setup(team_name: String, color: Color) -> void:

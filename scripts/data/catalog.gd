@@ -22,26 +22,29 @@ const MIN_COOLDOWN := 2
 const DISENGAGE_COOLDOWN := 2
 
 const ARCHETYPES := {
-	"marshal": {"name": "Swift Marshal", "desc": "+1 speed for every unit and +2 Movement Points every round.",
-		"mp_bonus": 2, "speed_bonus": 1},
-	"archmage": {"name": "Archmage Regent", "desc": "+3 Action Points every round.", "ap_bonus": 3},
+	"marshal": {"name": "Swift Marshal",
+		"desc": "+1 speed for every unit and +2 Movement Points every round. Charge: melee attacks deal +2 after moving 3+ tiles this activation.",
+		"mp_bonus": 2, "speed_bonus": 1, "charge_bonus": 2},
+	"archmage": {"name": "Archmage Regent", "desc": "+2 Action Points every round and +1 range on all spells.",
+		"ap_bonus": 2, "spell_range": 1},
 	"ember": {"name": "Ember Lord", "desc": "Your fire damage is +1.", "fire_bonus": 1},
 	"tactician": {"name": "Grand Tactician",
-		"desc": "Flanking: when another of your units is next to the target, melee attacks deal +2 and ranged attacks and spells +1.",
-		"flank_melee": 2, "flank_ranged": 1},
-	"warden": {"name": "Iron Warden", "desc": "All your units gain +1 Armor.", "armor_bonus": 1},
+		"desc": "Flanking: when another of your units is within 2 tiles of the target, melee attacks deal +2 and ranged attacks and spells +1.",
+		"flank_melee": 2, "flank_ranged": 1, "flank_range": 2},
+	"warden": {"name": "Iron Warden", "desc": "Shield wall: your units gain +1 Armor while next to another of your units.",
+		"armor_bonus": 1},
 }
 
 const UNITS := {
 	"paladin": {"name": "Paladin", "hp": 22, "armor": 2, "move": 4, "color": Color(0.95, 0.95, 0.85),
 		"abilities": ["strike", "smite", "lay_on_hands"], "traits": ["aura"]},
-	"wizard": {"name": "Wizard", "hp": 15, "armor": 0, "move": 4, "color": Color(0.4, 0.3, 0.95),
+	"wizard": {"name": "Wizard", "hp": 15, "armor": 1, "move": 4, "color": Color(0.4, 0.3, 0.95),
 		"abilities": ["magic_missile", "fireball", "arcane_shield", "teleport"]},
 	"cleric": {"name": "Cleric", "hp": 16, "armor": 1, "move": 4, "color": Color(1.0, 0.95, 0.6),
 		"abilities": ["mace", "heal", "sanctuary", "shield_of_faith"]},
 	"ranger": {"name": "Ranger", "hp": 14, "armor": 0, "move": 5, "color": Color(0.2, 0.55, 0.2),
 		"abilities": ["shoot", "volley", "fog_cloud"], "traits": ["disengage"]},
-	"druid": {"name": "Druid", "hp": 16, "armor": 0, "move": 4, "color": Color(0.55, 0.38, 0.18),
+	"druid": {"name": "Druid", "hp": 16, "armor": 1, "move": 4, "color": Color(0.55, 0.38, 0.18),
 		"abilities": ["thorn_lash", "entangle", "summon_wolves"]},
 	"wolf": {"name": "Wolf", "hp": 6, "armor": 0, "move": 5, "color": Color(0.55, 0.55, 0.55),
 		"abilities": ["bite"], "summon": true},
@@ -67,8 +70,8 @@ const ABILITIES := {
 		"damage": 3, "basic": true, "fx": "melee", "desc": "Savage jaws."},
 	# --- Paladin ---
 	"smite": {"name": "Divine Smite", "cost": 3, "range": 1, "target": "enemy", "kind": "melee",
-		"school": "radiant", "damage": 8, "cooldown": 2, "fx": "melee",
-		"desc": "Pour holy light through your blade. 8 radiant damage."},
+		"school": "radiant", "damage": 7, "cooldown": 2, "fx": "melee",
+		"desc": "Pour holy light through your blade. 7 radiant damage."},
 	"lay_on_hands": {"name": "Lay on Hands", "cost": 2, "range": 1, "target": "ally", "heal": 8,
 		"cooldown": 3, "charges": 2, "fx": "none", "desc": "Heal an adjacent ally (or yourself) for 8. Twice per battle."},
 	# --- Wizard ---

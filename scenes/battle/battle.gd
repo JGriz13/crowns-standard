@@ -11,11 +11,13 @@ enum State { SETUP, IDLE, TARGETING, BUSY, GAME_OVER }
 
 ## Emitted as a round closes, with each side's unspent points (used by tools/simulate.gd).
 signal round_ended(round_num: int, mp_left: Array[int], ap_left: Array[int])
+## Emitted after an ability resolves; `before` maps each unit to [hp + shield, hp, team] beforehand.
+signal ability_used(unit: Unit, id: String, before: Dictionary)
 
 const TEAM_NAMES: Array[String] = ["Azure Host", "Crimson Host"]
 const TEAM_COLORS: Array[Color] = [Color(0.25, 0.45, 0.95), Color(0.85, 0.22, 0.2)]
-const BASE_MP := 10
-const BASE_AP := 9
+const BASE_MP := 11
+const BASE_AP := 8
 const BURN_DAMAGE := 3
 ## Starting army for the left side; the right side is mirrored.
 const ARMY := [
@@ -49,6 +51,9 @@ var ability_id := ""
 var reach := {}
 var hover := BattleGrid.NO_CELL
 
+var ai_teams: Array[bool] = [false, false]  # which sides the computer plays
+var _ai: BattleAI = null
+var _ai_busy := false
 var _setup_team := 0
 var _targets: Array[Vector2i] = []
 var _range_layer: Node3D
@@ -75,9 +80,10 @@ func _ready() -> void:
 
 	hud = Hud.new()
 	add_child(hud)
-	hud.end_turn_pressed.connect(_end_activation)
-	hud.ability_pressed.connect(_on_ability_pressed)
-	hud.shift_points.connect(_on_shift_points)
+	hud.end_turn_pressed.connect(_on_end_pressed)
+	hud.ability_pressed.connect(_on_ability_button)
+	hud.shift_points.connect(_on_shift_button)
+	hud.mode_chosen.connect(_on_mode_chosen)
 	hud.archetype_chosen.connect(_on_archetype_chosen)
 	hud.restart_pressed.connect(func(): get_tree().reload_current_scene())
 
@@ -88,8 +94,8 @@ func _ready() -> void:
 				c = Vector2i(BattleGrid.WIDTH - 1 - c.x, c.y)
 			_spawn(entry[0], t, c)
 
-	hud.add_log("[b]Fantastrat[/b]. Each side picks a Commander.")
-	hud.show_setup(TEAM_NAMES[0], TEAM_COLORS[0])
+	hud.add_log("[b]Fantastrat[/b]")
+	hud.show_mode_select()
 
 
 func _build_environment() -> void:
@@ -122,17 +128,70 @@ func _spawn(type_id: String, t: int, c: Vector2i) -> Unit:
 
 # --- Setup, rounds and activations ---------------------------------------
 
+## mode: "hotseat", or "ai_tactical" / "ai_greedy" (you play Azure against the computer).
+func _on_mode_chosen(mode: String) -> void:
+	if state != State.SETUP:
+		return
+	if mode.begins_with("ai_"):
+		ai_teams = [false, true]
+		_ai = BattleAI.new(self, mode.trim_prefix("ai_"))
+	hud.show_setup(TEAM_NAMES[0], TEAM_COLORS[0])
+
+
 func _on_archetype_chosen(id: String) -> void:
 	if state != State.SETUP:
 		return
 	archetypes[_setup_team] = id
-	hud.add_log("%s is led by the [b]%s[/b]." % [TEAM_NAMES[_setup_team], Catalog.ARCHETYPES[id]["name"]])
 	_setup_team += 1
+	if _setup_team < 2 and ai_teams[_setup_team]:
+		var keys := Catalog.ARCHETYPES.keys()
+		archetypes[_setup_team] = keys[randi() % keys.size()]
+		_setup_team += 1
 	if _setup_team < 2:
 		hud.show_setup(TEAM_NAMES[_setup_team], TEAM_COLORS[_setup_team])
 	else:
-		hud.hide_overlay()
-		_start_round()
+		start_battle(archetypes[0], archetypes[1])
+
+
+## Begin the battle with the given Commanders. Also the entry point for tests and the simulator.
+func start_battle(arch0: String, arch1: String) -> void:
+	archetypes = [arch0, arch1]
+	for t in 2:
+		hud.add_log("%s%s is led by the [b]%s[/b]." % [TEAM_NAMES[t], " (AI)" if ai_teams[t] else "",
+			Catalog.ARCHETYPES[archetypes[t]]["name"]])
+	hud.hide_overlay()
+	_start_round()
+
+
+func _human_turn() -> bool:
+	return not ai_teams[team]
+
+
+# HUD buttons only act for a human player; the AI calls the underlying methods directly.
+func _on_end_pressed() -> void:
+	if _human_turn():
+		_end_activation()
+
+
+func _on_ability_button(id: String) -> void:
+	if _human_turn():
+		_on_ability_pressed(id)
+
+
+func _on_shift_button(to_movement: bool) -> void:
+	if _human_turn():
+		_on_shift_points(to_movement)
+
+
+## Let the computer play its activation, with a short pause so the player can follow along.
+func _run_ai() -> void:
+	if _ai_busy or _ai == null or state == State.GAME_OVER or not ai_teams[team]:
+		return
+	_ai_busy = true
+	await get_tree().create_timer(0.45).timeout
+	if state != State.GAME_OVER and ai_teams[team]:
+		await _ai.take_activation()
+	_ai_busy = false
 
 
 func _start_round() -> void:
@@ -144,8 +203,7 @@ func _start_round() -> void:
 	for u in units.duplicate():
 		u.activated = false
 		u.acted = false
-		var speed: int = u.data["move"] + Catalog.ARCHETYPES[archetypes[u.team]].get("speed_bonus", 0)
-		u.move_left = 0 if u.statuses.has("rooted") else speed
+		u.move_left = 0 if u.statuses.has("rooted") else speed_of(u)
 		for k: String in u.cooldowns.keys():
 			u.cooldowns[k] -= 1
 			if u.cooldowns[k] <= 0:
@@ -158,6 +216,11 @@ func _start_round() -> void:
 			_apply_damage(u, BURN_DAMAGE, SCHOOL_COLORS["fire"])
 	_check_victory()
 	_begin_activation(_first_team())
+
+
+## A unit's movement allowance per round, including Commander bonuses.
+func speed_of(u: Unit) -> int:
+	return u.data["move"] + Catalog.ARCHETYPES[archetypes[u.team]].get("speed_bonus", 0)
 
 
 func _first_team() -> int:
@@ -182,6 +245,8 @@ func _begin_activation(t: int) -> void:
 		state = State.IDLE
 		_deselect()
 		_refresh_all()
+		if ai_teams[team]:
+			_run_ai.call_deferred()
 		return
 	_end_round()
 
@@ -259,6 +324,8 @@ func _on_shift_points(to_movement: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		_update_hover(_pick(event.position))
+	elif not _human_turn() and state != State.SETUP:
+		return  # the computer is playing; only hover and the camera respond
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_on_click(_pick(event.position))
@@ -403,6 +470,14 @@ func _update_hover(c: Vector2i) -> void:
 		var t: Unit = grid.units.get(c)
 		if t and ab.has("damage") and radius == 0:
 			text += "\n>> %s would deal %d damage" % [ab["name"], _compute_damage(selected, t, ab)]
+			var why := _terrain_armor(selected, t, ab)
+			if not why.is_empty() and not ab.get("pierce", false):
+				text += "  (+%d Armor: %s)" % [why.size(), ", ".join(why)]
+	elif state == State.TARGETING and selected and grid.units.has(c):
+		var ab: Dictionary = Catalog.ABILITIES[ability_id]
+		var d := BattleGrid.dist(selected.cell, c)
+		if d >= ab.get("min_range", 0) and d <= _max_range(selected, ab) and _los_blocked(selected.cell, c, ab):
+			text += "\n>> No line of sight (blocked by rock)"
 	elif state == State.IDLE and selected and reach.get("costs", {}).has(c):
 		text += "\n>> Move here: %d MP" % reach["costs"][c]
 	hud.set_hover(text)
@@ -524,6 +599,8 @@ func _max_range(u: Unit, ab: Dictionary) -> int:
 	var r: int = ab["range"]
 	if ab.get("kind", "") == "ranged" and grid.height[u.cell] >= 1:
 		r += 1
+	if ab.get("kind", "") == "spell" and archetypes[u.team] != "":
+		r += Catalog.ARCHETYPES[archetypes[u.team]].get("spell_range", 0)
 	return r
 
 
@@ -534,6 +611,8 @@ func _valid_targets(u: Unit, id: String) -> Array[Vector2i]:
 	var min_r: int = ab.get("min_range", 0)
 	for c in grid.area(u.cell, max_r):
 		if BattleGrid.dist(u.cell, c) < min_r:
+			continue
+		if _los_blocked(u.cell, c, ab):
 			continue
 		var other: Unit = grid.units.get(c)
 		match ab["target"]:
@@ -552,6 +631,14 @@ func _valid_targets(u: Unit, id: String) -> Array[Vector2i]:
 				if c == u.cell:
 					out.append(c)
 	return out
+
+
+## Ranged attacks and spells need a clear line: rocks block it. Melee, adjacent targets
+## and self-targeted abilities never need line of sight.
+func _los_blocked(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
+	if ab.get("kind", "") == "melee" or ab["target"] == "self" or BattleGrid.dist(from, target) <= 1:
+		return false
+	return not grid.has_los(from, target)
 
 
 func _hidden_by_fog(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
@@ -579,7 +666,13 @@ func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
 	hud.add_log("%s's %s uses [b]%s[/b]." % [TEAM_NAMES[u.team], u.data["name"], ab["name"]])
 	if c != u.cell:
 		u.face(grid.cell_to_world(c) - u.position)
+	var before := {}
+	if ability_used.get_connections().size() > 0:
+		for o in units:
+			before[o] = [o.hp + o.shield, o.hp, o.team]
 	await _resolve(u, ab, c)
+	if not before.is_empty():
+		ability_used.emit(u, id, before)
 	_after_action(u)
 
 
@@ -693,8 +786,11 @@ func _armor(u: Unit) -> int:
 	var a: int = u.data["armor"]
 	if u.statuses.has("faith"):
 		a += 2
-	if archetypes[u.team] != "":
-		a += Catalog.ARCHETYPES[archetypes[u.team]].get("armor_bonus", 0)
+	if archetypes[u.team] != "" and Catalog.ARCHETYPES[archetypes[u.team]].has("armor_bonus"):
+		for o in units:
+			if o != u and o.team == u.team and BattleGrid.dist(o.cell, u.cell) <= 1:
+				a += Catalog.ARCHETYPES[archetypes[u.team]]["armor_bonus"]
+				break
 	return a
 
 
@@ -704,18 +800,36 @@ func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 	var arch: Dictionary = Catalog.ARCHETYPES[archetypes[att.team]]
 	if ab.get("school", "") == "fire":
 		d += arch.get("fire_bonus", 0)
-	if arch.has("flank_melee") and _flanked(att, t):
+	if arch.has("flank_melee") and _flanked(att, t, arch["flank_range"]):
 		d += arch["flank_melee"] if kind == "melee" else arch["flank_ranged"]
+	if kind == "melee" and arch.has("charge_bonus") and speed_of(att) - att.move_left >= 3:
+		d += arch["charge_bonus"]
 	if kind != "melee":
 		d += maxi(0, grid.height[att.cell] - grid.height[t.cell])
 	if grid.terrain[t.cell] == BattleGrid.Terrain.ICE:
 		d += 2
-	if kind == "ranged" and grid.terrain[t.cell] == BattleGrid.Terrain.FOREST:
-		d = ceili(d / 2.0)
 	if not ab.get("pierce", false):
-		d -= _armor(t)
+		d -= _armor(t) + _terrain_armor(att, t, ab).size()
 	d -= _defense_bonus(t)
 	return maxi(d, 1)
+
+
+## Situational +1 Armor bonuses from terrain, as a list of reasons (empty = none).
+## Cover: target in or just behind forest, against ranged attacks and spells. For area blasts
+## only standing in forest counts. High ground: the target stands higher than its attacker.
+func _terrain_armor(att: Unit, t: Unit, ab: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	if ab.get("kind", "melee") != "melee":
+		var covered: bool
+		if ab.get("radius", 0) > 0:
+			covered = grid.terrain[t.cell] == BattleGrid.Terrain.FOREST
+		else:
+			covered = grid.has_cover(att.cell, t.cell)
+		if covered:
+			out.append("cover")
+	if grid.height[t.cell] > grid.height[att.cell]:
+		out.append("high ground")
+	return out
 
 
 ## Flat damage reduction from sanctuaries and paladin auras.
@@ -732,9 +846,9 @@ func _defense_bonus(t: Unit) -> int:
 	return b
 
 
-func _flanked(att: Unit, t: Unit) -> bool:
+func _flanked(att: Unit, t: Unit, within := 1) -> bool:
 	for o in units:
-		if o != att and o.team == att.team and BattleGrid.dist(o.cell, t.cell) <= 1:
+		if o != att and o.team == att.team and BattleGrid.dist(o.cell, t.cell) <= within:
 			return true
 	return false
 
@@ -814,7 +928,8 @@ func _after_action(u: Unit) -> void:
 
 func _refresh_all() -> void:
 	var commander: String = Catalog.ARCHETYPES[archetypes[team]]["name"] if archetypes[team] != "" else ""
-	var status := "%s to act  -  ready: %d vs %d" % [TEAM_NAMES[team], _ready_units(0).size(), _ready_units(1).size()]
+	var status := "%s%s to act  -  ready: %d vs %d" % [TEAM_NAMES[team], " (AI)" if ai_teams[team] else "",
+		_ready_units(0).size(), _ready_units(1).size()]
 	hud.update_turn(round_num, status, TEAM_COLORS[team], commander, mp[team], ap[team])
 	for u in units:
 		u.set_state_look(u.activated, u == active_unit or (u == selected and u.team == team and not u.activated))

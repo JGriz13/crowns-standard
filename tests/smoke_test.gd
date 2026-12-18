@@ -8,6 +8,10 @@ var b: Node
 
 func _initialize() -> void:
 	_run.call_deferred()
+	# Watchdog: a script error aborts _run without quitting, so bail out instead of hanging.
+	create_timer(180.0, true, false, true).timeout.connect(func():
+		print("FAIL  Test run timed out (a script error above probably aborted it)")
+		quit(1))
 
 
 func check(cond: bool, msg: String) -> void:
@@ -35,24 +39,23 @@ func _run() -> void:
 	root.add_child(b)
 	await process_frame
 	check(b.units.size() == 10 and find(0, "commander") == null, "5 specialists per side, no commander on the board")
-	b._on_archetype_chosen("marshal")
-	b._on_archetype_chosen("ember")
+	b.start_battle("marshal", "ember")
 	check(b.round_num == 1 and b.team == 0, "Round 1: Azure activates first")
-	check(b.mp[0] == 12 and b.ap[0] == 9 and b.mp[1] == 10, "Per-round pools: 10+2 MP (Swift Marshal) vs 10 MP, 9 AP")
+	check(b.mp[0] == 13 and b.ap[0] == 8 and b.mp[1] == 11, "Per-round pools: 11+2 MP (Swift Marshal) vs 11 MP, 8 AP")
 	check(find(0, "paladin").move_left == 5 and find(1, "paladin").move_left == 4, "Swift Marshal gives +1 speed")
 
 	# Moving commits the activation to that unit.
 	var pal := find(0, "paladin")
 	b._select(pal)
 	await b._move(pal, Vector2i(3, 10))
-	check(pal.cell == Vector2i(3, 10) and b.mp[0] == 11 and b.active_unit == pal, "Paladin moves 1 tile for 1 MP and becomes the active unit")
+	check(pal.cell == Vector2i(3, 10) and b.mp[0] == 12 and b.active_unit == pal, "Paladin moves 1 tile for 1 MP and becomes the active unit")
 	check(b._can_use(find(0, "wizard"), "magic_missile") != "", "Other units can't act mid-activation")
 
 	var rr := find(1, "ranger")
 	b.grid.move_unit(rr, Vector2i(4, 10))
 	rr.position = b.grid.cell_to_world(rr.cell)
 	await b._use_ability(pal, "strike", rr.cell)
-	check(rr.hp == 10 and b.ap[0] == 8, "Strike deals 4 and costs 1 AP")
+	check(rr.hp == 10 and b.ap[0] == 7, "Strike deals 4 and costs 1 AP")
 	check(not pal.cooldowns.has("strike"), "Basic attacks have no cooldown")
 	check(b.team == 0 and b.active_unit == pal, "Activation continues while the paladin can still move")
 	b._end_activation()
@@ -77,14 +80,35 @@ func _run() -> void:
 	check(Vector2i(3, 8) in b._valid_targets(wiz, "fireball"), "Fireball can target the forest at range 2")
 	await b._use_ability(wiz, "fireball", Vector2i(3, 8))
 	check(b.grid.terrain[Vector2i(3, 8)] == BattleGrid.Terrain.BURNING, "Fireball sets the forest ablaze")
-	check(b.ap[0] == 5 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3 AP; 2-round cooldown")
+	check(b.ap[0] == 4 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3 AP; 2-round cooldown")
 	b._end_activation()
 
 	# Cover halves ranged damage.
 	var rw := find(1, "wizard")
 	b.grid.move_unit(rw, Vector2i(10, 12))
 	b.grid.terrain[Vector2i(10, 12)] = BattleGrid.Terrain.FOREST
-	check(b._compute_damage(find(0, "ranger"), rw, Catalog.ABILITIES["shoot"]) == 2, "Shooting into forest cover halves 3 to 2")
+	check(b._compute_damage(find(0, "ranger"), rw, Catalog.ABILITIES["shoot"]) == 1, "Shooting a wizard in forest: 3 damage - 1 armor - 1 cover")
+
+	# Line of sight and terrain armor.
+	var g: BattleGrid = b.grid
+	check(not g.has_los(Vector2i(2, 4), Vector2i(6, 4)), "A boulder blocks line of sight straight through it")
+	check(g.has_los(Vector2i(2, 5), Vector2i(6, 5)), "Clear line of sight beside the boulder")
+	check(g.has_cover(Vector2i(10, 5), Vector2i(10, 0)), "A unit just behind a forest has cover")
+	check(not g.has_cover(Vector2i(2, 5), Vector2i(6, 5)), "No cover in the open")
+	var br := find(0, "ranger")
+	var tgt := find(1, "cleric")
+	var saved := [br.cell, tgt.cell]
+	g.move_unit(br, Vector2i(2, 4))
+	g.move_unit(tgt, Vector2i(6, 4))
+	check(not (Vector2i(6, 4) in b._valid_targets(br, "shoot")), "Can't shoot through a boulder")
+	g.move_unit(tgt, Vector2i(6, 5))
+	check(Vector2i(6, 5) in b._valid_targets(br, "shoot"), "A shot can graze past a boulder's edge")
+	g.move_unit(br, Vector2i(3, 3))
+	g.move_unit(tgt, Vector2i(6, 2))
+	check("high ground" in b._terrain_armor(br, tgt, Catalog.ABILITIES["shoot"]), "A target on higher ground gets +1 Armor")
+	check(b._compute_damage(br, tgt, Catalog.ABILITIES["magic_missile"]) == 3, "Magic Missile ignores cover and high-ground armor")
+	g.move_unit(br, saved[0])
+	g.move_unit(tgt, saved[1])
 
 	# Hold everything else; the round ends and Crimson goes first in round 2.
 	var guard := 0
@@ -123,6 +147,47 @@ func _run() -> void:
 			b._apply_damage(u, 99, Color.WHITE)
 	b._check_victory()
 	check(b.state == b.State.GAME_OVER, "Crimson loses when all its troops fall, wolves notwithstanding")
+
+	# The AI can play a stretch of a real battle without errors.
+	var b2: Node = load("res://scenes/battle/battle.tscn").instantiate()
+	root.add_child(b2)
+	await process_frame
+	b2.start_battle("warden", "archmage")
+	var ais := [BattleAI.new(b2, "tactical"), BattleAI.new(b2, "greedy")]
+	var start_positions := {}
+	for u: Unit in b2.units:
+		start_positions[u] = u.cell
+	Engine.time_scale = 30.0
+	for i in 24:
+		if b2.state == b2.State.GAME_OVER:
+			break
+		await ais[b2.team].take_activation()
+	Engine.time_scale = 1.0
+	var moved := 0
+	for u: Unit in start_positions:
+		if is_instance_valid(u) and u.cell != start_positions[u]:
+			moved += 1
+	check(b2.round_num >= 2 and moved >= 4, "AI plays 24 activations: rounds advance and units move (%d moved)" % moved)
+
+	# Play vs AI: after the human's activation, the computer takes its own turn automatically.
+	var b3: Node = load("res://scenes/battle/battle.tscn").instantiate()
+	root.add_child(b3)
+	await process_frame
+	b3._on_mode_chosen("ai_tactical")
+	b3._on_archetype_chosen("warden")
+	check(b3.state != b3.State.SETUP and b3.archetypes[1] != "", "Choosing a Commander vs AI starts the battle; AI picks its own Commander")
+	var first: Unit = b3._ready_units(0)[0]
+	b3._select(first)
+	b3._on_end_pressed()
+	check(b3.team == 1, "Human holds a unit; the AI's activation begins")
+	b3._on_end_pressed()
+	check(b3.team == 1, "End Activation does nothing for the human during the AI's turn")
+	await create_timer(3.0).timeout
+	var ai_acted := 0
+	for u: Unit in b3.units:
+		if u.team == 1 and u.activated and not u.is_summon():  # fresh summons also count as activated
+			ai_acted += 1
+	check(ai_acted == 1 and b3.team == 0, "The AI plays one activation by itself and hands back to the human")
 
 	await create_timer(0.5).timeout
 	print("\n%s: %d failure(s)" % ["OK" if failures == 0 else "FAILED", failures])
