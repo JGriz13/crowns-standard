@@ -14,8 +14,8 @@ signal round_ended(round_num: int, mp_left: Array[int], ap_left: Array[int])
 
 const TEAM_NAMES: Array[String] = ["Azure Host", "Crimson Host"]
 const TEAM_COLORS: Array[Color] = [Color(0.25, 0.45, 0.95), Color(0.85, 0.22, 0.2)]
-const BASE_MP := 12
-const BASE_AP := 8
+const BASE_MP := 10
+const BASE_AP := 9
 const BURN_DAMAGE := 3
 ## Starting army for the left side; the right side is mirrored.
 const ARMY := [
@@ -144,8 +144,8 @@ func _start_round() -> void:
 	for u in units.duplicate():
 		u.activated = false
 		u.acted = false
-		u.disengage_ready = true
-		u.move_left = 0 if u.statuses.has("rooted") else u.data["move"]
+		var speed: int = u.data["move"] + Catalog.ARCHETYPES[archetypes[u.team]].get("speed_bonus", 0)
+		u.move_left = 0 if u.statuses.has("rooted") else speed
 		for k: String in u.cooldowns.keys():
 			u.cooldowns[k] -= 1
 			if u.cooldowns[k] <= 0:
@@ -443,7 +443,7 @@ func _walk(u: Unit, path: Array) -> void:
 ## Rangers react when an enemy steps next to them: they hop one tile away, once per round.
 func _check_disengage(mover: Unit) -> void:
 	for r in units.duplicate():
-		if r.team == mover.team or not r.has_trait("disengage") or not r.disengage_ready:
+		if r.team == mover.team or not r.has_trait("disengage") or r.cooldowns.has("disengage"):
 			continue
 		if r.statuses.has("rooted") or BattleGrid.dist(r.cell, mover.cell) > 1:
 			continue
@@ -457,7 +457,7 @@ func _check_disengage(mover: Unit) -> void:
 				best_score = score
 				best = n
 		if best != BattleGrid.NO_CELL:
-			r.disengage_ready = false
+			r.cooldowns["disengage"] = Catalog.DISENGAGE_COOLDOWN
 			grid.move_unit(r, best)
 			hud.add_log("%s's %s disengages!" % [TEAM_NAMES[r.team], r.data["name"]])
 			_float(r, "Disengage!", Color(0.6, 1.0, 0.6))
@@ -513,6 +513,8 @@ func _can_use(u: Unit, id: String) -> String:
 		return "The %s has already used an ability this activation." % u.data["name"]
 	if u.cooldowns.has(id):
 		return "%s recharges in %d round(s)." % [ab["name"], u.cooldowns[id]]
+	if u.charges.has(id) and u.charges[id] <= 0:
+		return "%s has no uses left this battle." % ab["name"]
 	if ap[team] < ab["cost"]:
 		return "Not enough Action Points (%s needs %d)." % [ab["name"], ab["cost"]]
 	return ""
@@ -566,8 +568,11 @@ func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
 	var ab: Dictionary = Catalog.ABILITIES[id]
 	ap[team] -= ab["cost"]
 	u.acted = true
-	if ab.has("cooldown"):
-		u.cooldowns[id] = ab["cooldown"]
+	var cd := _cooldown_of(ab)
+	if cd > 0:
+		u.cooldowns[id] = cd
+	if u.charges.has(id):
+		u.charges[id] -= 1
 	state = State.BUSY
 	_clear(_range_layer)
 	_clear(_aoe_layer)
@@ -641,6 +646,13 @@ func _resolve(u: Unit, ab: Dictionary, c: Vector2i) -> void:
 			hud.add_log("The ice melts into water.")
 
 
+## Every non-basic ability waits at least MIN_COOLDOWN rounds, so it can't be used two activations running.
+func _cooldown_of(ab: Dictionary) -> int:
+	if ab.get("basic", false):
+		return 0
+	return maxi(ab.get("cooldown", 0), Catalog.MIN_COOLDOWN)
+
+
 func _summon_wolves(u: Unit) -> void:
 	var count := 0
 	for n in grid.neighbors(u.cell):
@@ -681,18 +693,19 @@ func _armor(u: Unit) -> int:
 	var a: int = u.data["armor"]
 	if u.statuses.has("faith"):
 		a += 2
-	if archetypes[u.team] == "warden":
-		a += 1
+	if archetypes[u.team] != "":
+		a += Catalog.ARCHETYPES[archetypes[u.team]].get("armor_bonus", 0)
 	return a
 
 
 func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 	var d: int = ab["damage"]
 	var kind: String = ab.get("kind", "melee")
-	if ab.get("school", "") == "fire" and archetypes[att.team] == "ember":
-		d += 2
-	if kind == "melee" and archetypes[att.team] == "tactician" and _flanked(att, t):
-		d += 2
+	var arch: Dictionary = Catalog.ARCHETYPES[archetypes[att.team]]
+	if ab.get("school", "") == "fire":
+		d += arch.get("fire_bonus", 0)
+	if arch.has("flank_melee") and _flanked(att, t):
+		d += arch["flank_melee"] if kind == "melee" else arch["flank_ranged"]
 	if kind != "melee":
 		d += maxi(0, grid.height[att.cell] - grid.height[t.cell])
 	if grid.terrain[t.cell] == BattleGrid.Terrain.ICE:
@@ -822,6 +835,8 @@ func _unit_info(u: Unit) -> String:
 		s += "\nWaiting to activate"
 	for tr: String in u.data.get("traits", []):
 		s += "\n" + Catalog.TRAITS[tr]
+		if tr == "disengage" and u.cooldowns.has("disengage"):
+			s += " (recovering: %d)" % u.cooldowns["disengage"]
 	return s
 
 
@@ -830,12 +845,16 @@ func _ability_rows(u: Unit) -> Array:
 	for id: String in u.data["abilities"]:
 		var ab: Dictionary = Catalog.ABILITIES[id]
 		var label := "%s   (%d AP)" % [ab["name"], ab["cost"]]
+		if u.charges.has(id):
+			label += "   %d/%d left" % [u.charges[id], ab["charges"]]
 		if u.cooldowns.has(id):
 			label += "   - ready in %d" % u.cooldowns[id]
 		var rng := "self" if ab["target"] == "self" else "range %s%d" % [
 			"%d-" % ab["min_range"] if ab.has("min_range") else "", ab["range"]]
 		rows.append({
-			"id": id, "label": label, "tooltip": "%s\n(%s)" % [ab["desc"], rng],
+			"id": id, "label": label,
+			"tooltip": "%s\n(%s%s)" % [ab["desc"], rng,
+				", cooldown %d rounds" % _cooldown_of(ab) if _cooldown_of(ab) > 0 else ""],
 			"enabled": _can_use(u, id) == "" and state != State.BUSY,
 			"active": id == ability_id,
 		})

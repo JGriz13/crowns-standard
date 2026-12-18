@@ -12,8 +12,8 @@ var shield := 0
 var move_left := 0
 var acted := false
 var activated := false  # has taken its activation this round
-var disengage_ready := true
-var cooldowns := {}  # ability id -> rounds remaining
+var cooldowns := {}  # ability id (or "disengage") -> rounds remaining
+var charges := {}    # ability id -> uses left this battle, for limited abilities
 var statuses := {}   # status id -> rounds remaining
 
 var model: UnitModel
@@ -28,6 +28,9 @@ func setup(p_type: String, p_team: int, team_color: Color) -> void:
 	team = p_team
 	max_hp = data["hp"]
 	hp = max_hp
+	for id: String in data["abilities"]:
+		if Catalog.ABILITIES[id].has("charges"):
+			charges[id] = Catalog.ABILITIES[id]["charges"]
 	_build(team_color)
 	face(Vector3(1 if team == 0 else -1, 0, 0))
 	refresh()

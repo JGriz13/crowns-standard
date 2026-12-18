@@ -12,7 +12,7 @@ health, spells and reactions.
 
 ## Core loop
 1. **Rounds.** At the start of each round, each Commander gets a fresh pool of **Command Points**:
-   12 **Movement Points (MP)** and 8 **Action Points (AP)**, plus any Commander bonus.
+   10 **Movement Points (MP)** and 9 **Action Points (AP)**, plus any Commander bonus.
    Unspent points can be converted 1:1 between MP and AP at any time.
 2. **Alternating activations.** Sides take turns activating **one unit at a time**: one of yours,
    then one of theirs, and so on. If one side runs out of units, the other side activates its
@@ -20,7 +20,10 @@ health, spells and reactions.
 3. **Activating a unit.** It can move up to its own speed (paying MP per tile, by terrain) and use
    **one** ability (paying AP), in either order. The pool is shared by the whole army for the round,
    so spending big on one unit leaves less for the rest.
-4. If you select a unit and press End Activation without doing anything, it **holds** for the round.
+4. **Cooldowns:** every ability except basic attacks has a cooldown of at least 2 rounds, so it
+   **can't be used on that unit's next activation**. Healing is also limited per battle: Heal ×3,
+   Lay on Hands ×2, Sanctuary ×2.
+5. If you select a unit and press End Activation without doing anything, it **holds** for the round.
    When a side has no points left, its remaining units hold automatically.
 
 ## Win / lose
@@ -33,10 +36,10 @@ health, spells and reactions.
 Each commander gives the whole army one bonus:
 | Commander | Bonus |
 |---|---|
-| Swift Marshal | +4 MP per round |
+| Swift Marshal | +1 speed for every unit, +2 MP per round |
 | Archmage Regent | +3 AP per round |
-| Ember Lord | Fire damage +2 |
-| Grand Tactician | Flanking: melee +2 damage when another of your units is next to the target |
+| Ember Lord | Fire damage +1 |
+| Grand Tactician | Flanking: when another of your units is next to the target, melee +2 and ranged/spells +1 |
 | Iron Warden | +1 Armor for all units |
 
 ## Specialists ("Generals")
@@ -44,7 +47,7 @@ Each commander gives the whole army one bonus:
 |---|---|---|
 | Wizard | Artillery / utility | Magic Missile (ignores armor), Fireball (area, friendly fire, burns forests, melts ice), Arcane Shield, Teleport |
 | Cleric | Support | Mace, Heal, Sanctuary (healing zone that also reduces damage), Shield of Faith (+2 Armor) |
-| Ranger | Ranged control | Shoot, Volley (area), Fog Cloud (blocks ranged targeting from range); **Disengage** reaction: steps away when an enemy moves next to it |
+| Ranger | Ranged control | Shoot, Volley (area), Fog Cloud (blocks ranged targeting from range); **Disengage** reaction: steps away when an enemy moves next to it, then can't do so again next round |
 | Paladin | Frontline | Strike, Divine Smite, Lay on Hands; **Aura of Protection**: nearby allies take −1 damage |
 | Druid | Summoner / control | Thorn Lash, Entangle (roots an area), Summon Wolves (2 "pawn" units) |
 
@@ -77,6 +80,9 @@ cloaks) and the base ring. These are placeholders: later they can be swapped for
   a frozen pond and a marshy inlet.
 - Two-player hotseat (both players on one computer).
 - Each side: Paladin, Wizard, Cleric, Ranger, Druid. **No pawns**: only summoned creatures fill that role.
+
+## Balance
+See `docs/balance-review.md` for simulation results and unit-by-unit notes.
 
 ## Open questions
 - **Commander orders:** should Commanders also have a few army-wide orders to spend points on (for example a rally or a volley signal)?

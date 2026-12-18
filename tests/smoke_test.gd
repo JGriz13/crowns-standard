@@ -38,20 +38,22 @@ func _run() -> void:
 	b._on_archetype_chosen("marshal")
 	b._on_archetype_chosen("ember")
 	check(b.round_num == 1 and b.team == 0, "Round 1: Azure activates first")
-	check(b.mp[0] == 16 and b.ap[0] == 8 and b.mp[1] == 12, "Per-round pools: 12+4 MP (Swift Marshal) vs 12 MP, 8 AP")
+	check(b.mp[0] == 12 and b.ap[0] == 9 and b.mp[1] == 10, "Per-round pools: 10+2 MP (Swift Marshal) vs 10 MP, 9 AP")
+	check(find(0, "paladin").move_left == 5 and find(1, "paladin").move_left == 4, "Swift Marshal gives +1 speed")
 
 	# Moving commits the activation to that unit.
 	var pal := find(0, "paladin")
 	b._select(pal)
 	await b._move(pal, Vector2i(3, 10))
-	check(pal.cell == Vector2i(3, 10) and b.mp[0] == 15 and b.active_unit == pal, "Paladin moves 1 tile for 1 MP and becomes the active unit")
+	check(pal.cell == Vector2i(3, 10) and b.mp[0] == 11 and b.active_unit == pal, "Paladin moves 1 tile for 1 MP and becomes the active unit")
 	check(b._can_use(find(0, "wizard"), "magic_missile") != "", "Other units can't act mid-activation")
 
 	var rr := find(1, "ranger")
 	b.grid.move_unit(rr, Vector2i(4, 10))
 	rr.position = b.grid.cell_to_world(rr.cell)
 	await b._use_ability(pal, "strike", rr.cell)
-	check(rr.hp == 10 and b.ap[0] == 7, "Strike deals 4 and costs 1 AP")
+	check(rr.hp == 10 and b.ap[0] == 8, "Strike deals 4 and costs 1 AP")
+	check(not pal.cooldowns.has("strike"), "Basic attacks have no cooldown")
 	check(b.team == 0 and b.active_unit == pal, "Activation continues while the paladin can still move")
 	b._end_activation()
 	check(pal.activated and b.team == 1, "End Activation passes play to Crimson")
@@ -65,6 +67,7 @@ func _run() -> void:
 	b._select(cleric)
 	await b._move(cleric, Vector2i(3, 11))
 	check(rr.cell != before and BattleGrid.dist(rr.cell, cleric.cell) >= 2, "Enemy ranger disengages from the cleric")
+	check(rr.cooldowns.get("disengage", 0) == Catalog.DISENGAGE_COOLDOWN, "Disengage goes on cooldown")
 	b._end_activation()
 	hold(find(1, "wizard"))
 
@@ -74,14 +77,14 @@ func _run() -> void:
 	check(Vector2i(3, 8) in b._valid_targets(wiz, "fireball"), "Fireball can target the forest at range 2")
 	await b._use_ability(wiz, "fireball", Vector2i(3, 8))
 	check(b.grid.terrain[Vector2i(3, 8)] == BattleGrid.Terrain.BURNING, "Fireball sets the forest ablaze")
-	check(b.ap[0] == 3 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 4 AP; 2-round cooldown")
+	check(b.ap[0] == 5 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3 AP; 2-round cooldown")
 	b._end_activation()
 
 	# Cover halves ranged damage.
 	var rw := find(1, "wizard")
 	b.grid.move_unit(rw, Vector2i(10, 12))
 	b.grid.terrain[Vector2i(10, 12)] = BattleGrid.Terrain.FOREST
-	check(b._compute_damage(find(0, "ranger"), rw, Catalog.ABILITIES["shoot"]) == 2, "Shooting into forest cover halves 4 to 2")
+	check(b._compute_damage(find(0, "ranger"), rw, Catalog.ABILITIES["shoot"]) == 2, "Shooting into forest cover halves 3 to 2")
 
 	# Hold everything else; the round ends and Crimson goes first in round 2.
 	var guard := 0
@@ -91,6 +94,23 @@ func _run() -> void:
 		hold(ready[0])
 	check(b.round_num == 2 and b.team == 1, "Round 2 starts with Crimson moving first")
 	check(wiz.cooldowns.get("fireball", 0) == 1 and not pal.activated, "New round: cooldowns tick and units are ready again")
+	var saved_team: int = b.team
+	b.team = 0
+	check(b._can_use(wiz, "fireball").contains("recharges"), "Fireball can't be cast on the wizard's next activation")
+	b.team = saved_team
+	check(rr.cooldowns.get("disengage", 0) == 1, "Ranger can't disengage again next round")
+	for id: String in Catalog.ABILITIES:
+		var ab: Dictionary = Catalog.ABILITIES[id]
+		if not ab.get("basic", false) and b._cooldown_of(ab) < Catalog.MIN_COOLDOWN:
+			check(false, "%s should have a cooldown" % id)
+
+	# Heal charges: three per battle.
+	var rcl := find(1, "cleric")
+	check(rcl.charges.get("heal", 0) == 3, "Clerics start with 3 heals")
+	rcl.charges["heal"] = 0
+	b.team = 1
+	check(b._can_use(rcl, "heal").contains("no uses left"), "A cleric with no heals left can't heal")
+	rcl.charges["heal"] = 3
 
 	# Summons don't keep an army alive.
 	var druid := find(1, "druid")

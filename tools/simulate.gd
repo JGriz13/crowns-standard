@@ -5,9 +5,11 @@ extends SceneTree
 ## (where to move x which ability on which target) and plays the best one.
 ## Writes a log and a JSON stats file per match to <out_dir>.
 
-## Matches 1-3 are the main set; 4-6 replay them with sides swapped to expose any side advantage.
-const MATCHUPS := [["marshal", "ember"], ["tactician", "warden"], ["archmage", "marshal"],
-	["ember", "marshal"], ["warden", "tactician"], ["marshal", "archmage"]]
+## Every pairing of the five Commanders once (10 matches). Each Commander plays
+## two matches as Azure (moves first in odd rounds) and two as Crimson.
+const MATCHUPS := [["marshal", "archmage"], ["ember", "marshal"], ["marshal", "tactician"],
+	["warden", "marshal"], ["archmage", "ember"], ["tactician", "archmage"], ["archmage", "warden"],
+	["ember", "tactician"], ["warden", "ember"], ["tactician", "warden"]]
 const MAX_ROUNDS := 30
 const MP_WEIGHT := 0.15  # score cost of 1 MP (points are shared, so spending has a price)
 const AP_WEIGHT := 0.4   # score cost of 1 AP

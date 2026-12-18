@@ -1,127 +1,115 @@
-# Balance & Strategy Review — simulation round 1
+# Balance & Strategy Review
 
-_17 Dec 2026 · build `aa33f09` + simulator · rules as in `scripts/data/catalog.gd`_
+_Last updated 17 Dec 2026 · 10-match simulation, before and after the cooldown / healing-limit pass._
 
-## How this was tested
-`tools/simulate.gd` plays AI-vs-AI matches headlessly. Both sides use the same greedy AI: each
-activation it scores every ready unit's options (where to move × which ability × which target) and
-plays the best one. It values damage, kills, heals, shields, roots and summons, and keeps fragile
-units at range.
+## How this is tested
+`tools/simulate.gd` plays AI-vs-AI matches headlessly. There is one match for every pairing of the
+five Commanders (10 matches), and each Commander plays twice on each side. Both sides use the same
+greedy AI: each activation it scores every ready unit's options (where to move × which ability ×
+which target) and plays the best one.
 
-**Caveats:** this AI is short-sighted. It only looks one activation ahead. It never uses Teleport,
-doesn't deliberately protect its Wizard, and likes picking off wolves because they're cheap kills.
-Treat these results as strong hints, not verdicts.
+**Caveats:** the AI only looks one activation ahead and never uses Teleport. It also focuses fire
+on high-value casters (Wizard, Cleric) and cheap kills (wolves), so fragile units probably die a
+bit sooner here than against a careful human. Treat the numbers as strong hints, not verdicts.
 
-Matches 1–3 are the three you asked for. I also replayed each with sides swapped (4–6), because the
-map is a mirror and the AI is identical, so the only differences are the Commanders and who moves first.
+Re-run it with:
+```
+Godot_v4.7.2-stable_win64_console.exe --headless --path . -s tools/simulate.gd -- <output folder>
+```
 
-## Results
-| # | Azure | Crimson | Winner | Rounds | Survivors |
-|---|---|---|---|---|---|
-| 1 | Swift Marshal | Ember Lord | **Crimson (Ember)** | 15 | Ranger, Paladin, Cleric (all full HP) |
-| 2 | Grand Tactician | Iron Warden | **Draw** (30-round cap) | 30 | Both: Paladin + Cleric (+ Azure Ranger) |
-| 3 | Archmage Regent | Swift Marshal | **Crimson (Marshal)** | 22 | Ranger, Paladin, Cleric, Wolf |
-| 4 | Ember Lord | Swift Marshal | **Azure (Ember)** | 12 | Ranger, Wizard (3 HP), Paladin, Cleric |
-| 5 | Iron Warden | Grand Tactician | **Azure (Warden)** | 30 | Ranger, Paladin, Cleric |
-| 6 | Swift Marshal | Archmage Regent | **Crimson (Archmage)** | 22 | Ranger, Paladin, Cleric |
-
-## How it feels: the five big findings
-
-1. **The same three units win every game.** Every match ended with some mix of **Ranger, Paladin and
-   Cleric** alive. Wizards died in 11 of 12 deployments, usually in rounds 4–6. Druids died in all
-   12, by round 11. Right now the army is really a 3-unit army plus two liabilities.
-2. **Healing creates stalemates.** Match 2 drew at the round cap and match 5 was decided in round 30.
-   When two Paladin + Cleric cores face each other, healing and armor outpace damage. The Clerics
-   healed 543 HP across six games, roughly 70% of all the damage the Paladins dealt.
-3. **Action Points are the real constraint; Movement Points are not.** On average a side ended
-   each round with **3–10 MP unspent** but only **1–4 AP unspent**. That's why the **Swift Marshal**
-   (+4 MP) lost 3 of its 4 games: it adds more of something armies already have spare.
-4. **The Ember Lord is strong.** It won both its games, including the fastest game (12 rounds).
-   +2 fire damage turns Fireball from 5 to 7 damage in a 3×3 area. That's the biggest swing any
-   Commander bonus gives.
-5. **Games are long.** 12–30 rounds, and on a 24×18 map the first real casualties arrive around
-   round 4. Wolves are often the only thing dying in rounds 2–4.
-
-There's **no clear first-mover advantage** yet: Crimson, which moves second in round 1, won 3 of
-the 5 decisive games. Too few games to tell.
-
-## Unit by unit
-
-Totals across all six matches, both sides combined (12 deployments of each class).
-
-| Unit | Damage | Healing | Kills | AP spent | Output per AP | Deaths (of 12) | Verdict |
-|---|---|---|---|---|---|---|---|
-| Ranger | **765** | – | **32** | 302 | **2.5** | 6, late (rounds 8–30) | **Overtuned** |
-| Paladin | 674 | 253 | 29 | 396 | 2.3 | 5, very late (rounds 12–22) | Strong |
-| Cleric | – | **543** | 1 | 427 | 1.3 | 5, late | Strong (too much sustain) |
-| Wizard | 259 | – | 9 | 132 | 2.0 | **11**, early (rounds 4–9) | **Too fragile** |
-| Wolves | 122 | – | 13 | 73 | 1.8 | 49 summoned, nearly all died | Good fodder |
-| Druid | 21 | – | 4 | 146 | **0.1** | **12**, rounds 4–11 | **Underpowered** |
-
-### Ranger: the best unit in the game
-- **Shoot** does 4 damage for **1 AP** at range 2–6 (7 from high ground). That's the best damage per
-  point in the game by a wide margin. Magic Missile, by comparison, does 3 for 2 AP.
-- **Disengage** lets it escape anything that walks up to it, so it almost never gets caught.
-- *Strategy:* put it on high ground behind forest, Shoot every activation, and save Volley for
-  clustered enemies. Fog Cloud is rarely worth its points.
-- *Suggested fix:* Shoot **4 → 3 damage**, or keep 4 damage and raise the cost to **2 AP**.
-
-### Paladin: the anchor
-- High HP (22), Armor 2, and its aura protects neighbours. **Divine Smite** (8 damage) won most
-  melee trades. Lay on Hands makes it hard to kill.
-- *Strategy:* walk it straight at their backline. It's the unit that actually finishes enemies off.
-- *Suggested fix:* fine for now. If games stay long, give Smite a **3-round cooldown** instead of 2.
-
-### Cleric: the stalemate engine
-- **Heal** (6 HP for 2 AP), **Shield of Faith** (+2 Armor) and **Sanctuary** keep the frontline
-  standing almost indefinitely. Its Mace was used once in six games.
-- *Strategy:* keep it 2 tiles behind the Paladin and heal whoever is under focus.
-- *Suggested fix:* Heal **6 → 4**, or give it a **2-round cooldown**. Consider a rule that units
-  can't be healed more than once per round.
-
-### Wizard: big potential, can't survive to use it
-- When it got to act, it did the most damage per activation of any unit (3.9). Fireball against a
-  cluster is the strongest single play in the game, and it scales with the Ember Lord. But at 12 HP
-  and Armor 0, a Ranger plus a Thorn Lash kills it in one round.
-- **Magic Missile is weak.** 3 damage for 2 AP; its armor-piercing rarely matters against Armor 0–2.
-- *Strategy:* keep it behind the Paladin and out of Ranger range until there's a Fireball target,
-  and Arcane Shield yourself if threatened. Teleport is the escape tool (the AI doesn't use it).
-- *Suggested fix:* HP **12 → 15**, Magic Missile cost **2 → 1**, Fireball cost **4 → 3**.
-
-### Druid: underpowered, except for its wolves
-- Its own damage is negligible: 21 total in six games. **Thorn Lash** has short range (3) and
-  **Entangle** deals no damage, so the Druid has to walk into danger to contribute.
-- **Summon Wolves is its whole value.** The wolves did 122 damage and 13 kills, and soaked hits
-  meant for real troops.
-- *Strategy:* summon wolves turn 1, send them forward as a screen, then Entangle enemy melee units
-  before they activate.
-- *Suggested fix:* HP **14 → 16**, Thorn Lash range **3 → 5**, Entangle also deals **2 damage**,
-  Summon Wolves cost **4 → 3**.
-
-### Wolves (summons): working as intended
-- Cheap, fast, fragile. They take the early hits and sometimes snipe kills. Good as is. If they feel
-  too disposable, try **6 → 8 HP**.
-
-## Commanders
-| Commander | Record | Read |
+## What changed in this pass
+| Area | Before | After |
 |---|---|---|
-| Ember Lord | 2–0 | **Strongest.** +2 to Fireball's whole blast is a huge swing |
-| Iron Warden | 1–0–1 | Solid; +1 Armor everywhere stacks with healing into long games |
-| Archmage Regent | 1–1 | +3 AP is valuable because AP is the scarce resource |
-| Grand Tactician | 0–1–1 | Flanking rarely triggers: only melee units benefit |
-| Swift Marshal | 1–3 | **Weakest.** Extra MP mostly goes unspent |
+| **Cooldown rule** | Only some abilities had cooldowns | Every non-basic ability has a cooldown of at least 2 rounds: it **can't be used on the unit's next activation**. Basic attacks (Strike, Mace, Bite, Shoot, Magic Missile, Thorn Lash) are exempt |
+| **Healing limits** | Unlimited | Heal **3 per battle**, Lay on Hands **2**, Sanctuary **2** (plus the cooldown rule) |
+| **Disengage** | Once every round | After disengaging, the Ranger **can't disengage next round** |
+| Command Points | 12 MP / 8 AP | 10 MP / 9 AP |
+| Ranger | Shoot 4 damage | Shoot **3** damage |
+| Wizard | 12 HP; Missile 2 AP; Fireball 4 AP | **15 HP**; Missile **1 AP**; Fireball **3 AP** |
+| Druid | 14 HP; Lash range 3; Entangle no damage; Summon 4 AP | **16 HP**; Lash range **5**; Entangle **2 damage**; Summon **3 AP** |
+| Swift Marshal | +4 MP | **+1 speed for every unit**, +2 MP |
+| Ember Lord | Fire +2 | Fire **+1** |
+| Grand Tactician | Flanking melee +2 | Flanking melee +2, **ranged attacks and spells +1** |
 
-*Suggested fixes:*
-- Swift Marshal → **+1 speed to every unit** and +2 MP.
-- Grand Tactician → flanking also applies to **ranged attacks** (+1).
-- Ember Lord → **+1** fire damage instead of +2.
+## Results: before vs after (10 matches each)
+| | Before | After |
+|---|---|---|
+| Draws (hit the 30-round cap) | 2 | **0** |
+| Average game length | 23 rounds (12–31) | **18 rounds (13–23)** |
+| Wins by side (Azure / Crimson) | 5 / 3 | **5 / 5** |
+| Typical survivors | Ranger + Paladin + Cleric, almost every game | More varied: Wizards and wolves survive some games; often a lone wounded Paladin |
+| Avg unspent per side per round | MP 5.1, AP 2.8 | MP 3.4, **AP 4.3** |
 
-## Pacing suggestions
-- **Shorten the approach:** deploy 2 columns further forward, or give every unit +1 speed.
-- **Break stalemates:** add objectives (control points or a banner to hold), or a "sudden death"
-  rule after round 20 where healing is halved.
-- **Point pools:** MP 12 → 10 and AP 8 → 9 matches what armies actually use.
+The cooldown rule and healing limits did what you wanted. Stalemates are gone, games are about
+20% shorter, and fights end with wounded survivors instead of full-health ones.
+
+Note the last row: **Action Points are now the resource going unspent.** With more abilities on
+cooldown, armies often have points but nothing worth spending them on.
+
+## Unit power ranking (after)
+| Rank | Unit | Damage (before → after) | Kills | Output per AP | Deaths (of 20) | Median death round | Verdict |
+|---|---|---|---|---|---|---|---|
+| 1 | **Paladin** | 1237 → 806 | 44 | 2.1 | 10 | 17 | **Strongest.** The last unit standing in most games |
+| 2 | **Wizard** | 382 → **620** | 27 | **2.4** | 18 | 8 | Now a real threat; still fragile |
+| 3 | **Ranger** | 1318 → 762 | 47 | 2.0 | 14 | 10 | Brought in line; still great |
+| 4 | **Cleric** | heals 966 → 308 | – | 0.8 | 15 | 12 | Support, no longer a stalemate engine |
+| 5 | **Druid** | 43 → **241** | 17 | 1.0 | 20 | 7 | Contributes now; still dies early |
+| – | Wolves | 240 → 131 | 10 | 2.0 | 69 summoned | 5 | Fodder, as intended |
+
+### Paladin: now the unit to beat
+22 HP, Armor 2, an aura, Divine Smite (8 damage) and two Lay on Hands. With healing capped,
+whoever has the most raw durability wins the end-game, and that's the Paladin. The winning side
+kept its Paladin in **all 10 matches**.
+*Strategy:* lead with it, Smite casters, and save Lay on Hands for the end-game.
+*Possible next fix:* Divine Smite 8 → 7, or Paladin HP 22 → 20.
+
+### Wizard: fixed in damage, still glass
+Its damage rose 60% and it got the most output per point of any unit. Cheap Magic Missile gives
+it something useful to do every round, and Fireball is cast about twice as often as before. But it
+still died in 18 of 20 games, usually by round 8.
+*Strategy:* Magic Missile every round, Fireball when 2+ enemies cluster, and Arcane Shield yourself
+once enemy Rangers are in range. A human using Teleport to escape will keep it alive much longer.
+*Possible next fix:* Armor 0 → 1, or let Arcane Shield self-cast for 1 AP.
+
+### Ranger: balanced
+Shoot at 3 damage still makes it the second-most lethal unit, but no longer by a mile. With
+disengage on cooldown it gets caught: it now dies in 14 of 20 games, up from 11.
+*Strategy:* bait an enemy into triggering Disengage, then press while it recovers. Volley (3 AP)
+became its main AP sink.
+
+### Cleric: healthy support
+It heals 3 times, then leans on Shield of Faith (its most-used ability) and Sanctuary.
+*Strategy:* save heals for units about to die, not for topping off. Its Mace is still almost
+never worth it.
+*Possible next fix:* give it a reason to attack, e.g. Mace 3 → 4 damage or a Sacred Flame ranged cantrip.
+
+### Druid: much better, still the weakest troop
+Its damage is up five-fold, and Entangle now does damage (it's the Druid's most-used ability).
+It still dies first, at a median of round 7: 16 HP, no armor, and a Thorn Lash range that keeps it
+near the front.
+*Possible next fix:* Armor 0 → 1, or Barkskin (a self +2 armor buff) in place of one ability.
+
+## Commanders (after)
+| Commander | Before (W-L-D) | After (W-L-D) | Read |
+|---|---|---|---|
+| **Iron Warden** | 2-0-2 | **4-0-0** | **Now too strong.** Damage numbers came down, so +1 Armor on everything matters more |
+| Ember Lord | 1-3-0 | 3-1-0 | Strong: Fireball is cast more now and benefits every time |
+| Swift Marshal | 1-3-0 | 1-3-0 | Still weak; speed rarely decides fights |
+| Archmage Regent | 3-0-1 | 1-3-0 | Fell off: AP is no longer the scarce resource |
+| Grand Tactician | 1-2-1 | 1-3-0 | Weak; flanking still rarely triggers |
+
+*Suggested next fixes:*
+- Iron Warden → +1 Armor **only while next to an ally**, or +3 max HP instead.
+- Archmage Regent → **−1 to all cooldowns** (fits the new rule better than +AP).
+- Swift Marshal → also lets each unit **move after using its ability**, even if it moved before.
+- Grand Tactician → flanking only needs the target to be **within 2** of another ally.
+
+## Pacing
+Games now run 13–23 rounds. To tighten further:
+- Rebalance points to what armies use: **MP 10 → 11, AP 9 → 8**.
+- Deploy 1–2 columns closer to the centre.
 
 ## Recommended next step
-Make the class fixes above: Ranger down; Wizard and Druid up; Cleric healing down. Then re-run
-`tools/simulate.gd` and look for **five different survivor mixes** instead of one.
+1. Tone down the **Paladin** and the **Iron Warden**.
+2. Give the **Wizard** and **Druid** 1 armor.
+3. Re-run the 10 matches and look for a Commander table where nobody goes 4-0 or 0-4.
