@@ -1,0 +1,852 @@
+extends Node3D
+## Battle controller: turn flow, command points, input, ability resolution, victory.
+
+enum State { SETUP, IDLE, TARGETING, BUSY, GAME_OVER }
+
+const TEAM_NAMES: Array[String] = ["Azure Host", "Crimson Host"]
+const TEAM_COLORS: Array[Color] = [Color(0.25, 0.45, 0.95), Color(0.85, 0.22, 0.2)]
+const BASE_MP := 6
+const BASE_AP := 6
+const BURN_DAMAGE := 3
+## Starting army for the left side; the right side is mirrored.
+const ARMY := [
+	["commander", Vector2i(0, 7)], ["paladin", Vector2i(1, 7)], ["wizard", Vector2i(0, 5)],
+	["cleric", Vector2i(0, 9)], ["ranger", Vector2i(1, 4)], ["druid", Vector2i(1, 10)],
+]
+
+const MOVE_COLOR := Color(0.3, 0.6, 1.0, 0.4)
+const ENEMY_COLOR := Color(1.0, 0.35, 0.2, 0.45)
+const ALLY_COLOR := Color(0.3, 1.0, 0.45, 0.45)
+const AREA_COLOR := Color(1.0, 0.25, 0.15, 0.5)
+const SCHOOL_COLORS := {
+	"physical": Color(0.9, 0.9, 0.85), "fire": Color(1.0, 0.45, 0.1), "arcane": Color(0.6, 0.4, 1.0),
+	"radiant": Color(1.0, 0.9, 0.5), "nature": Color(0.4, 0.85, 0.3),
+}
+
+var grid: BattleGrid
+var hud: Hud
+var rig: CameraRig
+var units: Array[Unit] = []
+var zones: Array[Dictionary] = []  # {type, center, radius, team, turns, node}
+var archetypes: Array[String] = ["", ""]
+var team := 0
+var mp := 0
+var ap := 0
+var round_num := 1
+var state := State.SETUP
+var selected: Unit = null
+var ability_id := ""
+var reach := {}
+var hover := BattleGrid.NO_CELL
+
+var _setup_team := 0
+var _targets: Array[Vector2i] = []
+var _range_layer: Node3D
+var _aoe_layer: Node3D
+var _cursor: MeshInstance3D
+
+
+func _ready() -> void:
+	_build_environment()
+	grid = BattleGrid.new()
+	add_child(grid)
+	grid.generate()
+
+	rig = CameraRig.new()
+	add_child(rig)
+	rig.position = Vector3((BattleGrid.WIDTH - 1) / 2.0, 1.0, (BattleGrid.DEPTH - 1) / 2.0)
+
+	_range_layer = Node3D.new()
+	add_child(_range_layer)
+	_aoe_layer = Node3D.new()
+	add_child(_aoe_layer)
+	_cursor = _make_marker(Vector2i.ZERO, Color(1, 1, 0.6, 0.35), self)
+	_cursor.visible = false
+
+	hud = Hud.new()
+	add_child(hud)
+	hud.end_turn_pressed.connect(_end_turn)
+	hud.ability_pressed.connect(_on_ability_pressed)
+	hud.shift_points.connect(_on_shift_points)
+	hud.archetype_chosen.connect(_on_archetype_chosen)
+	hud.restart_pressed.connect(func(): get_tree().reload_current_scene())
+
+	for t in 2:
+		for entry in ARMY:
+			var c: Vector2i = entry[1]
+			if t == 1:
+				c = Vector2i(BattleGrid.WIDTH - 1 - c.x, c.y)
+			_spawn(entry[0], t, c)
+
+	hud.add_log("[b]Fantastrat[/b] - first playable. Each side picks a Commander.")
+	hud.show_setup(TEAM_NAMES[0], TEAM_COLORS[0])
+
+
+func _build_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.09, 0.1, 0.14)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.6, 0.65, 0.8)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-55, 35, 0)
+	sun.light_energy = 1.1
+	sun.shadow_enabled = true
+	add_child(sun)
+
+
+func _spawn(type_id: String, t: int, c: Vector2i) -> Unit:
+	var u := Unit.new()
+	add_child(u)
+	u.setup(type_id, t, TEAM_COLORS[t])
+	grid.place_unit(u, c)
+	u.position = grid.cell_to_world(c)
+	if t == 1:
+		u.rotation_degrees.y = 180
+	units.append(u)
+	return u
+
+
+# --- Setup & turns --------------------------------------------------------
+
+func _on_archetype_chosen(id: String) -> void:
+	if state != State.SETUP:
+		return
+	archetypes[_setup_team] = id
+	hud.add_log("%s is led by the [b]%s[/b]." % [TEAM_NAMES[_setup_team], Catalog.ARCHETYPES[id]["name"]])
+	_setup_team += 1
+	if _setup_team < 2:
+		hud.show_setup(TEAM_NAMES[_setup_team], TEAM_COLORS[_setup_team])
+	else:
+		hud.hide_overlay()
+		_start_turn(0)
+
+
+func _start_turn(t: int) -> void:
+	team = t
+	var arch: Dictionary = Catalog.ARCHETYPES[archetypes[t]]
+	mp = BASE_MP + arch.get("mp_bonus", 0)
+	ap = BASE_AP + arch.get("ap_bonus", 0)
+	hud.add_log("[b]Round %d - %s[/b]" % [round_num, TEAM_NAMES[t]])
+	for u in units.duplicate():
+		if u.team != t:
+			continue
+		u.acted = false
+		u.disengage_ready = true
+		u.move_left = 0 if u.statuses.has("rooted") else u.data["move"]
+		for k: String in u.cooldowns.keys():
+			u.cooldowns[k] -= 1
+			if u.cooldowns[k] <= 0:
+				u.cooldowns.erase(k)
+		for z in zones:
+			if z["type"] == "sanctuary" and z["team"] == t and _in_zone(z, u.cell):
+				_heal(u, 2)
+		if grid.terrain[u.cell] == BattleGrid.Terrain.BURNING:
+			hud.add_log("%s is caught in the flames." % u.data["name"])
+			_apply_damage(u, BURN_DAMAGE, SCHOOL_COLORS["fire"])
+	_check_victory()
+	if state == State.GAME_OVER:
+		return
+	state = State.IDLE
+	_deselect()
+	_refresh_all()
+
+
+func _end_turn() -> void:
+	if state != State.IDLE and state != State.TARGETING:
+		return
+	for u in units:
+		if u.team != team:
+			continue
+		for s: String in u.statuses.keys():
+			u.statuses[s] -= 1
+			if u.statuses[s] <= 0:
+				u.statuses.erase(s)
+		u.refresh()
+	var kept: Array[Dictionary] = []
+	for z in zones:
+		z["turns"] -= 1
+		if z["turns"] > 0:
+			kept.append(z)
+		else:
+			z["node"].queue_free()
+	zones = kept
+	grid.tick_burning()
+	var next := 1 - team
+	if next == 0:
+		round_num += 1
+	_start_turn(next)
+
+
+func _on_shift_points(to_movement: bool) -> void:
+	if state != State.IDLE and state != State.TARGETING:
+		return
+	if to_movement and ap > 0:
+		ap -= 1
+		mp += 1
+	elif not to_movement and mp > 0:
+		mp -= 1
+		ap += 1
+	if selected and state == State.IDLE:
+		_select(selected)
+	_refresh_all()
+
+
+# --- Input ----------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_update_hover(_pick(event.position))
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_on_click(_pick(event.position))
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			_cancel()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE:
+			_cancel()
+		elif event.keycode == KEY_TAB:
+			_select_next()
+		elif event.keycode >= KEY_1 and event.keycode <= KEY_5 and selected:
+			var i: int = event.keycode - KEY_1
+			var list: Array = selected.data["abilities"]
+			if i < list.size():
+				_on_ability_pressed(list[i])
+
+
+func _pick(screen_pos: Vector2) -> Vector2i:
+	var cam := rig.camera
+	var from := cam.project_ray_origin(screen_pos)
+	var query := PhysicsRayQueryParameters3D.create(from, from + cam.project_ray_normal(screen_pos) * 500.0)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return BattleGrid.NO_CELL
+	var col: Object = hit["collider"]
+	if col.has_meta("unit"):
+		return (col.get_meta("unit") as Unit).cell
+	if col.has_meta("cell"):
+		return col.get_meta("cell")
+	return BattleGrid.NO_CELL
+
+
+func _on_click(c: Vector2i) -> void:
+	if c == BattleGrid.NO_CELL:
+		return
+	var u: Unit = grid.units.get(c)
+	if state == State.TARGETING:
+		if c in _targets:
+			_use_ability(selected, ability_id, c)
+		elif u and u.team == team:
+			_select(u)
+		return
+	if state != State.IDLE:
+		return
+	if u and u.team == team:
+		_select(u)
+	elif u and selected:
+		var atk := _default_attack(selected)
+		if atk == "":
+			return
+		var why := _can_use(selected, atk)
+		if why != "":
+			hud.add_log(why)
+		elif c in _valid_targets(selected, atk):
+			_use_ability(selected, atk, c)
+		else:
+			hud.add_log("Out of range for %s." % Catalog.ABILITIES[atk]["name"])
+	elif u:
+		_inspect(u)
+	elif selected and reach.get("costs", {}).has(c):
+		_move(selected, c)
+
+
+func _cancel() -> void:
+	if state == State.TARGETING:
+		_select(selected)
+	elif state == State.IDLE:
+		_deselect()
+
+
+func _select_next() -> void:
+	if state != State.IDLE and state != State.TARGETING:
+		return
+	var mine: Array[Unit] = []
+	for u in units:
+		if u.team == team and not _is_spent(u):
+			mine.append(u)
+	if mine.is_empty():
+		return
+	var i := mine.find(selected)
+	_select(mine[(i + 1) % mine.size()])
+
+
+func _select(u: Unit) -> void:
+	selected = u
+	ability_id = ""
+	_targets.clear()
+	state = State.IDLE
+	reach = grid.reachable(u.cell, mini(u.move_left, mp), u.team)
+	_show_cells(reach["costs"].keys(), MOVE_COLOR)
+	_clear(_aoe_layer)
+	_refresh_all()
+
+
+func _deselect() -> void:
+	selected = null
+	ability_id = ""
+	reach = {}
+	_targets.clear()
+	_clear(_range_layer)
+	_clear(_aoe_layer)
+	hud.show_unit("", [])
+
+
+func _inspect(u: Unit) -> void:
+	_deselect()
+	hud.show_unit(_unit_info(u), _ability_rows(u))
+
+
+func _update_hover(c: Vector2i) -> void:
+	if c == hover:
+		return
+	hover = c
+	_clear(_aoe_layer)
+	if c == BattleGrid.NO_CELL:
+		_cursor.visible = false
+		hud.set_hover("")
+		return
+	_cursor.visible = true
+	_cursor.position = grid.cell_to_world(c) + Vector3(0, 0.03, 0)
+	var text := _describe_cell(c)
+	if state == State.TARGETING and c in _targets:
+		var ab: Dictionary = Catalog.ABILITIES[ability_id]
+		var radius: int = ab.get("radius", 0)
+		if radius > 0:
+			for a in grid.area(c, radius):
+				_make_marker(a, AREA_COLOR, _aoe_layer)
+		var t: Unit = grid.units.get(c)
+		if t and ab.has("damage") and radius == 0:
+			text += "\n>> %s would deal %d damage" % [ab["name"], _compute_damage(selected, t, ab)]
+	elif state == State.IDLE and selected and reach.get("costs", {}).has(c):
+		text += "\n>> Move here: %d MP" % reach["costs"][c]
+	hud.set_hover(text)
+
+
+# --- Movement -------------------------------------------------------------
+
+func _move(u: Unit, dest: Vector2i) -> void:
+	var cost: int = reach["costs"][dest]
+	var path := grid.path_to(reach, dest)
+	mp -= cost
+	u.move_left -= cost
+	state = State.BUSY
+	_clear(_range_layer)
+	_clear(_aoe_layer)
+	grid.move_unit(u, dest)
+	await _walk(u, path)
+	await _check_disengage(u)
+	_after_action(u)
+
+
+func _walk(u: Unit, path: Array) -> void:
+	if path.is_empty():
+		return
+	var tw := create_tween()
+	for c: Vector2i in path:
+		tw.tween_property(u, "position", grid.cell_to_world(c), 0.13)
+	await tw.finished
+
+
+## Rangers react when an enemy steps next to them: they hop one tile away, once per round.
+func _check_disengage(mover: Unit) -> void:
+	for r in units.duplicate():
+		if r.team == mover.team or not r.has_trait("disengage") or not r.disengage_ready:
+			continue
+		if r.statuses.has("rooted") or BattleGrid.dist(r.cell, mover.cell) > 1:
+			continue
+		var best := BattleGrid.NO_CELL
+		var best_score := -999
+		for n in grid.neighbors(r.cell):
+			if not grid.is_passable(n) or grid.units.has(n) or BattleGrid.dist(n, mover.cell) < 2:
+				continue
+			var score: int = grid.height[n] * 2 + BattleGrid.dist(n, mover.cell) - BattleGrid.INFO[grid.terrain[n]]["cost"]
+			if score > best_score:
+				best_score = score
+				best = n
+		if best != BattleGrid.NO_CELL:
+			r.disengage_ready = false
+			grid.move_unit(r, best)
+			hud.add_log("%s's %s disengages!" % [TEAM_NAMES[r.team], r.data["name"]])
+			_float(r, "Disengage!", Color(0.6, 1.0, 0.6))
+			await _walk(r, [best])
+
+
+# --- Abilities ------------------------------------------------------------
+
+func _on_ability_pressed(id: String) -> void:
+	if (state != State.IDLE and state != State.TARGETING) or selected == null:
+		return
+	var why := _can_use(selected, id)
+	if why != "":
+		hud.add_log(why)
+		return
+	var ab: Dictionary = Catalog.ABILITIES[id]
+	if ab["target"] == "self":
+		_use_ability(selected, id, selected.cell)
+		return
+	state = State.TARGETING
+	ability_id = id
+	_targets = _valid_targets(selected, id)
+	var color := ENEMY_COLOR
+	if ab["target"] == "ally":
+		color = ALLY_COLOR
+	elif ab["target"] == "empty":
+		color = Color(0.7, 0.4, 1.0, 0.45)
+	elif ab["target"] == "tile":
+		color = Color(1.0, 0.9, 0.4, 0.25)
+	_show_cells(_targets, color)
+	if _targets.is_empty():
+		hud.add_log("No valid targets for %s." % ab["name"])
+	_refresh_all()
+
+
+func _default_attack(u: Unit) -> String:
+	for id: String in u.data["abilities"]:
+		var ab: Dictionary = Catalog.ABILITIES[id]
+		if ab["target"] == "enemy":
+			return id
+	return ""
+
+
+func _can_use(u: Unit, id: String) -> String:
+	var ab: Dictionary = Catalog.ABILITIES[id]
+	if u.team != team:
+		return "That unit is not yours."
+	if u.acted:
+		return "%s has already acted this turn." % u.data["name"]
+	if u.cooldowns.has(id):
+		return "%s recharges in %d turn(s)." % [ab["name"], u.cooldowns[id]]
+	if ap < ab["cost"]:
+		return "Not enough Action Points (%s needs %d)." % [ab["name"], ab["cost"]]
+	return ""
+
+
+func _max_range(u: Unit, ab: Dictionary) -> int:
+	var r: int = ab["range"]
+	if ab.get("kind", "") == "ranged" and grid.height[u.cell] >= 1:
+		r += 1
+	return r
+
+
+func _valid_targets(u: Unit, id: String) -> Array[Vector2i]:
+	var ab: Dictionary = Catalog.ABILITIES[id]
+	var out: Array[Vector2i] = []
+	var max_r := _max_range(u, ab)
+	var min_r: int = ab.get("min_range", 0)
+	for c in grid.area(u.cell, max_r):
+		var d := BattleGrid.dist(u.cell, c)
+		if d < min_r:
+			continue
+		var other: Unit = grid.units.get(c)
+		match ab["target"]:
+			"enemy":
+				if other and other.team != u.team and not _hidden_by_fog(u.cell, c, ab):
+					out.append(c)
+			"ally":
+				if other and other.team == u.team:
+					out.append(c)
+			"tile":
+				out.append(c)
+			"empty":
+				if grid.is_passable(c) and other == null:
+					out.append(c)
+			"self":
+				if c == u.cell:
+					out.append(c)
+	return out
+
+
+func _hidden_by_fog(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
+	if ab.get("kind", "") == "melee" or BattleGrid.dist(from, target) <= 1:
+		return false
+	for z in zones:
+		if z["type"] == "fog" and _in_zone(z, target):
+			return true
+	return false
+
+
+func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
+	var ab: Dictionary = Catalog.ABILITIES[id]
+	ap -= ab["cost"]
+	u.acted = true
+	if ab.has("cooldown"):
+		u.cooldowns[id] = ab["cooldown"]
+	state = State.BUSY
+	_clear(_range_layer)
+	_clear(_aoe_layer)
+	hud.add_log("%s's %s uses [b]%s[/b]." % [TEAM_NAMES[u.team], u.data["name"], ab["name"]])
+	await _resolve(u, ab, c)
+	_after_action(u)
+
+
+func _resolve(u: Unit, ab: Dictionary, c: Vector2i) -> void:
+	var color: Color = SCHOOL_COLORS[ab.get("school", "physical")]
+	match ab.get("fx", "none"):
+		"melee":
+			await _lunge(u, c)
+		"bolt":
+			await _projectile(u.position + Vector3(0, 0.8, 0), grid.cell_to_world(c) + Vector3(0, 0.5, 0), color)
+
+	var radius: int = ab.get("radius", 0)
+	var cells: Array[Vector2i] = [c]
+	if radius > 0:
+		cells = grid.area(c, radius)
+		_flash(cells, color)
+
+	match ab.get("effect", ""):
+		"teleport":
+			_flash([u.cell], SCHOOL_COLORS["arcane"])
+			grid.move_unit(u, c)
+			u.position = grid.cell_to_world(c)
+			_flash([c], SCHOOL_COLORS["arcane"])
+		"summon":
+			_summon_wolves(u)
+		"zone":
+			_add_zone(ab["zone"], c, radius, u.team, ab["duration"])
+		"rally":
+			var r: Unit = grid.units.get(c)
+			r.move_left += 2
+			_float(r, "+2 Move", Color(1, 0.9, 0.4))
+
+	var affects: String = ab.get("affects", "allies" if ab["target"] == "ally" else "enemies")
+	for cell in cells:
+		var t: Unit = grid.units.get(cell)
+		if t == null:
+			continue
+		var hit := affects == "all" \
+			or (affects == "enemies" and t.team != u.team) \
+			or (affects == "allies" and t.team == u.team)
+		if not hit:
+			continue
+		if ab.has("damage"):
+			_apply_damage(t, _compute_damage(u, t, ab), color)
+		if not is_instance_valid(t) or t.hp <= 0:
+			continue
+		if ab.has("heal"):
+			_heal(t, ab["heal"])
+		if ab.has("shield"):
+			t.shield += ab["shield"]
+			_float(t, "+%d Shield" % ab["shield"], Color(0.5, 0.85, 1.0))
+		if ab.has("status"):
+			t.statuses[ab["status"]] = ab["status_turns"]
+			_float(t, Catalog.STATUS_NAMES[ab["status"]], Color(0.8, 1.0, 0.6))
+		t.refresh()
+
+	if ab.get("terrain", "") == "fire":
+		var changed := {"ignited": 0, "melted": 0}
+		for cell in cells:
+			var what := grid.apply_fire(cell)
+			if what != "":
+				changed[what] += 1
+		if changed["ignited"] > 0:
+			hud.add_log("The forest catches fire!")
+		if changed["melted"] > 0:
+			hud.add_log("The ice melts into water.")
+
+
+func _summon_wolves(u: Unit) -> void:
+	var count := 0
+	for n in grid.neighbors(u.cell):
+		if count >= 2:
+			break
+		if grid.is_passable(n) and not grid.units.has(n):
+			var w := _spawn("wolf", u.team, n)
+			w.acted = true
+			w.move_left = 0
+			w.scale = Vector3.ONE * 0.01
+			create_tween().tween_property(w, "scale", Vector3.ONE, 0.3)
+			count += 1
+	if count == 0:
+		hud.add_log("No room for the wolves to appear.")
+
+
+func _add_zone(type: String, center: Vector2i, radius: int, t: int, turns: int) -> void:
+	var node := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	var side := radius * 2 + 1 - 0.1
+	var h := 1.4 if type == "fog" else 0.08
+	box.size = Vector3(side, h, side)
+	node.mesh = box
+	var col := Color(0.85, 0.88, 0.9, 0.35) if type == "fog" else Color(1.0, 0.85, 0.3, 0.3)
+	node.material_override = Mats.color(col, type == "sanctuary")
+	add_child(node)
+	node.position = Vector3(center.x, grid.top_y(center) + h / 2.0, center.y)
+	zones.append({"type": type, "center": center, "radius": radius, "team": t, "turns": turns, "node": node})
+
+
+func _in_zone(z: Dictionary, c: Vector2i) -> bool:
+	return BattleGrid.dist(z["center"], c) <= z["radius"]
+
+
+# --- Damage ---------------------------------------------------------------
+
+func _armor(u: Unit) -> int:
+	var a: int = u.data["armor"]
+	if u.statuses.has("faith"):
+		a += 2
+	if archetypes[u.team] == "warden":
+		a += 1
+	return a
+
+
+func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
+	var d: int = ab["damage"]
+	var kind: String = ab.get("kind", "melee")
+	if ab.get("school", "") == "fire" and archetypes[att.team] == "ember":
+		d += 2
+	if kind == "melee" and archetypes[att.team] == "tactician" and _flanked(att, t):
+		d += 2
+	if kind != "melee":
+		d += maxi(0, grid.height[att.cell] - grid.height[t.cell])
+	if grid.terrain[t.cell] == BattleGrid.Terrain.ICE:
+		d += 2
+	if kind == "ranged" and grid.terrain[t.cell] == BattleGrid.Terrain.FOREST:
+		d = ceili(d / 2.0)
+	if not ab.get("pierce", false):
+		d -= _armor(t)
+	d -= _defense_bonus(t)
+	return maxi(d, 1)
+
+
+## Flat damage reduction from sanctuaries and paladin auras.
+func _defense_bonus(t: Unit) -> int:
+	var b := 0
+	for z in zones:
+		if z["type"] == "sanctuary" and z["team"] == t.team and _in_zone(z, t.cell):
+			b += 1
+			break
+	for p in units:
+		if p.team == t.team and p.has_trait("aura") and BattleGrid.dist(p.cell, t.cell) <= 1:
+			b += 1
+			break
+	return b
+
+
+func _flanked(att: Unit, t: Unit) -> bool:
+	for o in units:
+		if o != att and o.team == att.team and BattleGrid.dist(o.cell, t.cell) <= 1:
+			return true
+	return false
+
+
+func _troop_count(t: int) -> int:
+	var n := 0
+	for u in units:
+		if u.team == t and not u.is_commander() and not u.is_summon():
+			n += 1
+	return n
+
+
+func _apply_damage(t: Unit, amount: int, color: Color) -> void:
+	if t.is_commander() and _troop_count(t.team) > 0:
+		_float(t, "Protected", Color(0.8, 0.8, 0.8))
+		return
+	var absorbed := mini(t.shield, amount)
+	t.shield -= absorbed
+	amount -= absorbed
+	t.hp -= amount
+	var text := "-%d" % amount
+	if absorbed > 0:
+		text += " (%d blocked)" % absorbed
+	_float(t, text, color)
+	if t.hp <= 0:
+		_kill(t)
+	else:
+		t.refresh()
+
+
+func _heal(t: Unit, amount: int) -> void:
+	var before := t.hp
+	t.hp = mini(t.max_hp, t.hp + amount)
+	_float(t, "+%d" % (t.hp - before), Color(0.4, 1.0, 0.5))
+	t.refresh()
+
+
+func _kill(t: Unit) -> void:
+	hud.add_log("%s's %s has fallen." % [TEAM_NAMES[t.team], t.data["name"]])
+	grid.units.erase(t.cell)
+	units.erase(t)
+	if selected == t:
+		selected = null
+	var tw := create_tween()
+	tw.tween_property(t, "scale", Vector3(1.2, 0.05, 1.2), 0.35)
+	tw.tween_callback(t.queue_free)
+
+
+func _check_victory() -> void:
+	for t in 2:
+		if _troop_count(t) > 0:
+			continue
+		for u in units.duplicate():
+			if u.team == t and u.is_commander():
+				_kill(u)
+		state = State.GAME_OVER
+		_deselect()
+		var w := 1 - t
+		hud.show_game_over("%s's Commander has fallen.\n%s is victorious!" % [TEAM_NAMES[t], TEAM_NAMES[w]], TEAM_COLORS[w])
+		return
+
+
+func _after_action(u: Unit) -> void:
+	_check_victory()
+	if state == State.GAME_OVER:
+		return
+	state = State.IDLE
+	if is_instance_valid(u) and u in units and u.team == team:
+		_select(u)
+	else:
+		_deselect()
+		_refresh_all()
+	if mp == 0 and ap == 0:
+		hud.add_log("Out of command points - End Turn when ready.")
+
+
+# --- Presentation ---------------------------------------------------------
+
+func _is_spent(u: Unit) -> bool:
+	return u.acted and (u.move_left == 0 or mp == 0)
+
+
+func _refresh_all() -> void:
+	hud.update_turn(round_num, TEAM_NAMES[team], TEAM_COLORS[team],
+		Catalog.ARCHETYPES[archetypes[team]]["name"] if archetypes[team] != "" else "", mp, ap)
+	for u in units:
+		u.set_exhausted(u.team == team and _is_spent(u))
+		u.refresh()
+	if selected:
+		hud.show_unit(_unit_info(selected), _ability_rows(selected))
+
+
+func _unit_info(u: Unit) -> String:
+	var s := "%s  -  %s\nHP %d/%d    Armor %d" % [u.data["name"], TEAM_NAMES[u.team], u.hp, u.max_hp, _armor(u)]
+	if u.shield > 0:
+		s += "    Shield %d" % u.shield
+	if u.team == team:
+		s += "\nMove left %d    %s" % [u.move_left, "Has acted" if u.acted else "Ready to act"]
+	for tr: String in u.data.get("traits", []):
+		s += "\n" + Catalog.TRAITS[tr]
+	if u.is_commander():
+		s += "\nCannot be harmed while any troops stand. Falls when they are all gone."
+	return s
+
+
+func _ability_rows(u: Unit) -> Array:
+	var rows := []
+	for id: String in u.data["abilities"]:
+		var ab: Dictionary = Catalog.ABILITIES[id]
+		var label := "%s   (%d AP)" % [ab["name"], ab["cost"]]
+		if u.cooldowns.has(id):
+			label += "   - ready in %d" % u.cooldowns[id]
+		var rng := "self" if ab["target"] == "self" else "range %s%d" % [
+			"%d-" % ab["min_range"] if ab.has("min_range") else "", ab["range"]]
+		rows.append({
+			"id": id, "label": label, "tooltip": "%s\n(%s)" % [ab["desc"], rng],
+			"enabled": u.team == team and _can_use(u, id) == "",
+			"active": id == ability_id,
+		})
+	return rows
+
+
+func _describe_cell(c: Vector2i) -> String:
+	var info: Dictionary = BattleGrid.INFO[grid.terrain[c]]
+	var h: int = grid.height[c]
+	var s: String = info["name"]
+	if h > 0:
+		s += "  (high ground +%d)" % h
+	elif h < 0:
+		s += "  (low ground)"
+	if info["desc"] != "":
+		s += "\n" + info["desc"]
+	var u: Unit = grid.units.get(c)
+	if u:
+		s += "\n%s %s  HP %d/%d  Armor %d" % [TEAM_NAMES[u.team], u.data["name"], u.hp, u.max_hp, _armor(u)]
+	return s
+
+
+func _make_marker(c: Vector2i, color: Color, parent: Node3D) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(0.9, 0.9)
+	m.mesh = plane
+	m.material_override = Mats.overlay(color)
+	parent.add_child(m)
+	m.position = grid.cell_to_world(c) + Vector3(0, 0.02, 0)
+	return m
+
+
+func _show_cells(cells: Array, color: Color) -> void:
+	_clear(_range_layer)
+	for c: Vector2i in cells:
+		_make_marker(c, color, _range_layer)
+
+
+func _clear(layer: Node3D) -> void:
+	for ch in layer.get_children():
+		ch.queue_free()
+
+
+func _flash(cells: Array, color: Color) -> void:
+	for c: Vector2i in cells:
+		var m := _make_marker(c, color, self)
+		var mat := Mats.overlay(Color(color, 0.8), false)
+		m.material_override = mat
+		var tw := create_tween()
+		tw.tween_property(mat, "albedo_color:a", 0.0, 0.6)
+		tw.tween_callback(m.queue_free)
+
+
+func _float(u: Node3D, text: String, color: Color) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.modulate = color
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.render_priority = 10
+	l.font_size = 48
+	l.outline_size = 12
+	l.pixel_size = 0.005
+	add_child(l)
+	l.position = u.position + Vector3(0, 2.2, 0)
+	var tw := create_tween().set_parallel()
+	tw.tween_property(l, "position:y", l.position.y + 0.8, 1.0)
+	tw.tween_property(l, "modulate:a", 0.0, 0.6).set_delay(0.5)
+	tw.chain().tween_callback(l.queue_free)
+
+
+func _lunge(u: Unit, c: Vector2i) -> void:
+	var start := u.position
+	var mid := start.lerp(grid.cell_to_world(c), 0.45)
+	var tw := create_tween()
+	tw.tween_property(u, "position", mid, 0.1)
+	tw.tween_property(u, "position", start, 0.12)
+	await tw.finished
+
+
+func _projectile(from: Vector3, to: Vector3, color: Color) -> void:
+	var m := MeshInstance3D.new()
+	var s := SphereMesh.new()
+	s.radius = 0.12
+	s.height = 0.24
+	m.mesh = s
+	m.material_override = Mats.color(color, true)
+	add_child(m)
+	m.position = from
+	var tw := create_tween()
+	tw.tween_property(m, "position", to, clampf(from.distance_to(to) * 0.05, 0.15, 0.4))
+	await tw.finished
+	m.queue_free()
