@@ -290,6 +290,80 @@ func tick_burning() -> void:
 
 
 # --- Visuals --------------------------------------------------------------
+# Each tile is an earthen block with a slightly inset textured top plate; the inset leaves a
+# thin darker seam between tiles, so the grid stays readable without drawn lines. Textures
+# are generated noise, mapped in world space so neighbouring tiles join seamlessly.
+
+static var _looks := {}
+
+
+static func _noise(c1: Color, c2: Color, freq: float, seed_: int, as_normal := false,
+		kind := FastNoiseLite.TYPE_SIMPLEX_SMOOTH) -> NoiseTexture2D:
+	var t := NoiseTexture2D.new()
+	var n := FastNoiseLite.new()
+	n.noise_type = kind
+	n.frequency = freq
+	n.seed = seed_
+	n.fractal_octaves = 4
+	t.noise = n
+	t.seamless = true
+	t.width = 256
+	t.height = 256
+	if as_normal:
+		t.as_normal_map = true
+		t.bump_strength = 6.0
+	else:
+		var g := Gradient.new()
+		g.set_color(0, c1)
+		g.set_color(1, c2)
+		t.color_ramp = g
+	return t
+
+
+static func _surface(c1: Color, c2: Color, freq: float, seed_: int, rough := 0.9, uv_scale := 0.5) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = _noise(c1, c2, freq, seed_)
+	m.normal_enabled = true
+	m.normal_texture = _noise(Color.BLACK, Color.WHITE, freq * 2.0, seed_ + 7, true)
+	m.normal_scale = 0.6
+	m.roughness = rough
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * uv_scale
+	return m
+
+
+## Cached materials for terrain tops, cliffs and props.
+static func look(key: String) -> Material:
+	if _looks.has(key):
+		return _looks[key]
+	var m: Material
+	match key:
+		"grass": m = _surface(Color(0.27, 0.45, 0.2), Color(0.46, 0.62, 0.3), 0.035, 1)
+		"forest": m = _surface(Color(0.2, 0.3, 0.14), Color(0.36, 0.42, 0.2), 0.05, 2)
+		"rock_floor": m = _surface(Color(0.36, 0.35, 0.33), Color(0.55, 0.53, 0.5), 0.06, 3)
+		"char": m = _surface(Color(0.12, 0.1, 0.09), Color(0.32, 0.22, 0.15), 0.07, 4)
+		"cliff": m = _surface(Color(0.3, 0.23, 0.17), Color(0.47, 0.38, 0.28), 0.045, 5, 0.95, 0.7)
+		"stone": m = _surface(Color(0.4, 0.39, 0.37), Color(0.66, 0.64, 0.6), 0.08, 6, 0.85, 1.4)
+		"bark": m = _surface(Color(0.24, 0.16, 0.1), Color(0.4, 0.28, 0.17), 0.12, 7, 0.95, 2.0)
+		"ice":
+			var ice := _surface(Color(0.5, 0.66, 0.78), Color(0.74, 0.85, 0.93), 0.06, 8, 0.3)
+			ice.metallic_specular = 0.6
+			m = ice
+		"water":
+			var w := ShaderMaterial.new()
+			w.shader = load("res://assets/shaders/water.gdshader")
+			w.set_shader_parameter("normal_a", _noise(Color.BLACK, Color.WHITE, 0.03, 9, true))
+			w.set_shader_parameter("normal_b", _noise(Color.BLACK, Color.WHITE, 0.05, 10, true))
+			m = w
+		_:
+			if key.begins_with("leaf"):
+				var shade := float(key.trim_prefix("leaf"))
+				var base := Color(0.13, 0.32, 0.15).lerp(Color(0.24, 0.45, 0.2), shade)
+				m = _surface(base.darkened(0.2), base.lightened(0.1), 0.15, 11, 0.9, 2.5)
+	_looks[key] = m
+	return m
+
 
 func _build_tile(c: Vector2i) -> void:
 	_cover_cache.clear()
@@ -299,19 +373,34 @@ func _build_tile(c: Vector2i) -> void:
 	root.position = Vector3(c.x, 0, c.y)
 	add_child(root)
 	_tiles[c] = root
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(c)
 
 	var t: Terrain = terrain[c]
 	var top := top_y(c)
-	var base_color: Color = INFO[t]["color"]
-	if (c.x + c.y) % 2 == 0:
-		base_color = base_color.lightened(0.06)
+	# Water sits a little below its bank, so its block stops short of the surface.
+	var block_h := top - (0.14 if t == Terrain.WATER else 0.0)
 	var block := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(0.98, top, 0.98)
+	box.size = Vector3(1.0, block_h, 1.0)
 	block.mesh = box
-	block.position.y = top / 2.0
-	block.material_override = Mats.color(base_color, t == Terrain.BURNING)
+	block.position.y = block_h / 2.0
+	block.material_override = look("cliff")
 	root.add_child(block)
+
+	var plate := MeshInstance3D.new()
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.97, 0.05, 0.97)
+	plate.mesh = pm
+	plate.position.y = top - 0.02
+	var top_key: String = {Terrain.GRASS: "grass", Terrain.FOREST: "forest", Terrain.ROCK: "rock_floor",
+		Terrain.ICE: "ice", Terrain.WATER: "water", Terrain.BURNING: "char"}[t]
+	plate.material_override = look(top_key)
+	if t == Terrain.WATER:
+		pm.size = Vector3(1.0, 0.05, 1.0)
+		plate.position.y = top - 0.07
+		plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(plate)
 
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
@@ -325,29 +414,91 @@ func _build_tile(c: Vector2i) -> void:
 
 	match t:
 		Terrain.FOREST:
-			for offset in [Vector3(-0.22, 0, -0.18), Vector3(0.2, 0, 0.2)]:
-				_add_cone(root, offset + Vector3(0, top, 0), 0.28, 0.75, Color(0.14, 0.3, 0.14))
+			var count := rng.randi_range(2, 3)
+			for i in count:
+				var a := TAU * i / count + rng.randf_range(-0.4, 0.4)
+				var off := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.18, 0.28)
+				_add_tree(root, off + Vector3(0, top, 0), rng, false)
 		Terrain.ROCK:
-			var boulder := MeshInstance3D.new()
-			var sphere := SphereMesh.new()
-			sphere.radius = 0.45
-			sphere.height = 0.7
-			boulder.mesh = sphere
-			boulder.position.y = top + 0.25
-			boulder.material_override = Mats.color(Color(0.5, 0.48, 0.46))
-			root.add_child(boulder)
+			_add_boulder(root, Vector3(0, top, 0), rng)
 		Terrain.BURNING:
-			for offset in [Vector3(-0.2, 0, -0.1), Vector3(0.15, 0, 0.2), Vector3(0.2, 0, -0.25)]:
-				_add_cone(root, offset + Vector3(0, top, 0), 0.12, 0.45, Color(1.0, 0.55, 0.1), true)
+			for i in 2:
+				var off := Vector3(rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.25, 0.25))
+				_add_tree(root, off + Vector3(0, top, 0), rng, true)
+			Fx.fire(root, Vector3(0, top, 0))
+		Terrain.GRASS:
+			# Scatter a few tufts and stones so open ground isn't flat colour.
+			for i in rng.randi_range(0, 3):
+				var tuft := MeshInstance3D.new()
+				var cone := CylinderMesh.new()
+				cone.top_radius = 0.0
+				cone.bottom_radius = rng.randf_range(0.04, 0.07)
+				cone.height = rng.randf_range(0.1, 0.18)
+				cone.radial_segments = 5
+				tuft.mesh = cone
+				tuft.position = Vector3(rng.randf_range(-0.4, 0.4), top + cone.height / 2.0, rng.randf_range(-0.4, 0.4))
+				tuft.material_override = look("leaf%.1f" % rng.randf_range(0.4, 1.0))
+				tuft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				root.add_child(tuft)
 
 
-func _add_cone(parent: Node3D, pos: Vector3, radius: float, h: float, col: Color, glow := false) -> void:
-	var m := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.0
-	cone.bottom_radius = radius
-	cone.height = h
-	m.mesh = cone
-	m.position = pos + Vector3(0, h / 2.0, 0)
-	m.material_override = Mats.color(col, glow)
-	parent.add_child(m)
+## A pine: bark trunk and three stacked needle cones, varied in size, shade and lean.
+## Burnt trees are bare, blackened trunks.
+func _add_tree(parent: Node3D, pos: Vector3, rng: RandomNumberGenerator, burnt: bool) -> void:
+	var tree := Node3D.new()
+	tree.position = pos
+	tree.rotation = Vector3(rng.randf_range(-0.06, 0.06), rng.randf() * TAU, rng.randf_range(-0.06, 0.06))
+	var k := rng.randf_range(0.8, 1.15)
+	tree.scale = Vector3.ONE * k
+	parent.add_child(tree)
+	var trunk := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.035
+	cyl.bottom_radius = 0.06
+	cyl.height = 0.45 if not burnt else 0.6
+	cyl.radial_segments = 8
+	trunk.mesh = cyl
+	trunk.position.y = cyl.height / 2.0
+	trunk.material_override = look("char") if burnt else look("bark")
+	tree.add_child(trunk)
+	if burnt:
+		return
+	var shade := "leaf%.1f" % rng.randf_range(0.0, 1.0)
+	for i in 3:
+		var tier := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.0
+		cone.bottom_radius = 0.3 - i * 0.07
+		cone.height = 0.42 - i * 0.06
+		cone.radial_segments = 9
+		tier.mesh = cone
+		tier.position.y = 0.3 + i * 0.22 + cone.height / 2.0
+		tier.material_override = look(shade)
+		tree.add_child(tier)
+
+
+func _add_boulder(parent: Node3D, pos: Vector3, rng: RandomNumberGenerator) -> void:
+	var b := MeshInstance3D.new()
+	var s := SphereMesh.new()
+	s.radius = 0.42
+	s.height = 0.7
+	s.radial_segments = 10
+	s.rings = 6
+	b.mesh = s
+	b.scale = Vector3(rng.randf_range(0.9, 1.1), rng.randf_range(0.8, 1.0), rng.randf_range(0.85, 1.05))
+	b.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
+	b.position = pos + Vector3(0, 0.22, 0)
+	b.material_override = look("stone")
+	parent.add_child(b)
+	for i in 2:
+		var pebble := MeshInstance3D.new()
+		var ps := SphereMesh.new()
+		ps.radius = rng.randf_range(0.08, 0.13)
+		ps.height = ps.radius * 1.5
+		ps.radial_segments = 6
+		ps.rings = 4
+		pebble.mesh = ps
+		var a := rng.randf() * TAU
+		pebble.position = pos + Vector3(cos(a) * 0.38, ps.radius * 0.5, sin(a) * 0.38)
+		pebble.material_override = look("stone")
+		parent.add_child(pebble)

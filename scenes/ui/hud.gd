@@ -21,7 +21,15 @@ var _overlay: ColorRect
 var _overlay_box: VBoxContainer
 
 
+var _bars_layer: Control
+
+
 func _ready() -> void:
+	# Unit health plates go in their own layer underneath every panel.
+	_bars_layer = Control.new()
+	_bars_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bars_layer)
+	_bars_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_top_bar()
 	_build_unit_panel()
 	_build_log()
@@ -56,6 +64,14 @@ func show_unit(info: String, abilities: Array) -> void:
 		if a["active"]:
 			b.modulate = Color(1.0, 0.85, 0.4)
 		_abilities.add_child(b)
+
+
+func add_unit_bar(unit_name: String, color: Color) -> UnitBar:
+	var b := UnitBar.new()
+	b.unit_name = unit_name
+	b.team_color = color
+	_bars_layer.add_child(b)
+	return b
 
 
 func add_log(msg: String) -> void:

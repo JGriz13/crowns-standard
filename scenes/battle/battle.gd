@@ -102,19 +102,49 @@ func _ready() -> void:
 func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.09, 0.1, 0.14)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.6, 0.65, 0.8)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.background_color = Color(0.06, 0.07, 0.1)
+	# A procedural sky isn't shown (the board floats on a dark backdrop) but lights the scene:
+	# soft bluish ambient from above, warm bounce from the horizon, and reflections on metal.
+	var sky := Sky.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.32, 0.45, 0.7)
+	sky_mat.sky_horizon_color = Color(0.75, 0.72, 0.65)
+	sky_mat.ground_bottom_color = Color(0.18, 0.16, 0.13)
+	sky_mat.ground_horizon_color = Color(0.5, 0.45, 0.38)
+	sky.sky_material = sky_mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.75
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.05
+	env.ssao_enabled = true
+	env.ssao_radius = 0.8
+	env.ssao_intensity = 1.6
+	env.glow_enabled = true
+	env.glow_intensity = 0.55
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 1.1
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.1
+	env.adjustment_contrast = 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, 35, 0)
-	sun.light_energy = 1.1
+	sun.rotation_degrees = Vector3(-52, 38, 0)
+	sun.light_color = Color(1.0, 0.94, 0.84)
+	sun.light_energy = 1.35
 	sun.shadow_enabled = true
+	sun.shadow_blur = 1.4
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 70.0
 	add_child(sun)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-30, -140, 0)
+	fill.light_color = Color(0.55, 0.65, 1.0)
+	fill.light_energy = 0.28
+	add_child(fill)
 
 
 func _spawn(type_id: String, t: int, c: Vector2i) -> Unit:
@@ -123,8 +153,23 @@ func _spawn(type_id: String, t: int, c: Vector2i) -> Unit:
 	u.setup(type_id, t, TEAM_COLORS[t])
 	grid.place_unit(u, c)
 	u.position = grid.cell_to_world(c)
+	u.bar = hud.add_unit_bar(u.data["name"], TEAM_COLORS[t])
+	u.refresh()
 	units.append(u)
 	return u
+
+
+## Keep every unit's health plate pinned above its head.
+func _process(_delta: float) -> void:
+	if rig == null:
+		return
+	var cam := rig.camera
+	for u in units:
+		if u.bar == null:
+			continue
+		var head := u.global_position + Vector3(0, 1.55 if not u.is_summon() else 1.05, 0)
+		u.bar.visible = not cam.is_position_behind(head)
+		u.bar.position = cam.unproject_position(head) - Vector2(u.bar.size.x / 2.0, u.bar.size.y)
 
 
 # --- Setup, rounds and activations ---------------------------------------
@@ -566,14 +611,17 @@ func _move(u: Unit, dest: Vector2i) -> void:
 func _walk(u: Unit, path: Array) -> void:
 	if path.is_empty():
 		return
+	u.model.play_loop("walk")
 	var tw := create_tween()
 	var prev := u.position
 	for c: Vector2i in path:
 		var p := grid.cell_to_world(c)
 		tw.tween_callback(u.face.bind(p - prev))
-		tw.tween_property(u, "position", p, 0.14)
+		tw.tween_property(u, "position", p, 0.24)
 		prev = p
 	await tw.finished
+	if is_instance_valid(u):
+		u.model.play_loop("idle")
 
 
 ## Rangers react when an enemy steps next to them: they hop one tile away, once per round.
@@ -731,19 +779,32 @@ func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
 	if ability_used.get_connections().size() > 0:
 		for o in units:
 			before[o] = [o.hp + o.shield, o.hp, o.team]
-	await _resolve(u, ab, c)
+	await _resolve(u, ab, c, id)
 	if not before.is_empty():
 		ability_used.emit(u, id, before)
 	_after_action(u)
 
 
-func _resolve(u: Unit, ab: Dictionary, c: Vector2i) -> void:
+func _resolve(u: Unit, ab: Dictionary, c: Vector2i, id := "") -> void:
 	var color: Color = SCHOOL_COLORS[ab.get("school", "physical")]
+	var impact := u.model.act(id, ab.get("kind", ""))
 	match ab.get("fx", "none"):
 		"melee":
-			await _lunge(u, c)
+			await _lunge(u, c, impact)
 		"bolt":
-			await _projectile(u.position + Vector3(0, 0.9, 0), grid.cell_to_world(c) + Vector3(0, 0.5, 0), color)
+			await get_tree().create_timer(impact).timeout
+			var fwd := (grid.cell_to_world(c) - u.position) * Vector3(1, 0, 1)
+			var from := u.position + Vector3(0, 0.85, 0) + fwd.normalized() * 0.3
+			var to := grid.cell_to_world(c) + Vector3(0, 0.5, 0)
+			if id == "volley":
+				for i in 4:
+					var off := Vector3(randf_range(-0.8, 0.8), 0, randf_range(-0.8, 0.8))
+					_projectile(from, to + off, color, "arrow")
+					await get_tree().create_timer(0.05).timeout
+			await _projectile(from, to, color, _projectile_style(id))
+		_:
+			await get_tree().create_timer(impact).timeout
+	_ability_vfx(u, id, c, color)
 
 	var radius: int = ab.get("radius", 0)
 	var cells: Array[Vector2i] = [c]
@@ -932,9 +993,11 @@ func _apply_damage(t: Unit, amount: int, color: Color) -> void:
 	if absorbed > 0:
 		text += " (%d blocked)" % absorbed
 	_float(t, text, color)
+	Fx.burst(self, t.position + Vector3(0, 0.7, 0), color if amount > 0 else Color(0.5, 0.85, 1.0), 14, 2.2, 0.07, 0.4)
 	if t.hp <= 0:
 		_kill(t)
 	else:
+		t.model.hit(amount == 0)
 		t.refresh()
 
 
@@ -942,6 +1005,7 @@ func _heal(t: Unit, amount: int) -> void:
 	var before := t.hp
 	t.hp = mini(t.max_hp, t.hp + amount)
 	_float(t, "+%d" % (t.hp - before), Color(0.4, 1.0, 0.5))
+	Fx.burst(self, t.position + Vector3(0, 0.3, 0), Color(0.45, 1.0, 0.55), 20, 1.4, 0.07, 1.0, true)
 	t.refresh()
 
 
@@ -951,8 +1015,14 @@ func _kill(t: Unit) -> void:
 	units.erase(t)
 	if selected == t:
 		selected = null
+	if t.bar:
+		t.bar.queue_free()
+		t.bar = null
+	# Play the death fall, linger a moment, then sink into the ground.
+	var fall := t.model.die()
 	var tw := create_tween()
-	tw.tween_property(t, "scale", Vector3(1.2, 0.05, 1.2), 0.35)
+	tw.tween_interval(fall + 0.6)
+	tw.tween_property(t, "position:y", t.position.y - 1.2, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(t.queue_free)
 
 
@@ -966,6 +1036,9 @@ func _check_victory() -> void:
 		state = State.GAME_OVER
 		_deselect()
 		var w := 1 - t
+		for u in units:
+			if u.team == w:
+				u.model.cheer()
 		hud.show_game_over("%s is destroyed and its Commander falls.\n%s is victorious!" % [TEAM_NAMES[t], TEAM_NAMES[w]], TEAM_COLORS[w])
 		return
 
@@ -1105,25 +1178,102 @@ func _float(u: Node3D, text: String, color: Color) -> void:
 	tw.chain().tween_callback(l.queue_free)
 
 
-func _lunge(u: Unit, c: Vector2i) -> void:
+## Step into the swing, land the blow at the animation's impact frame, then step back.
+func _lunge(u: Unit, c: Vector2i, impact := 0.1) -> void:
 	var start := u.position
-	var mid := start.lerp(grid.cell_to_world(c), 0.45)
+	var mid := start.lerp(grid.cell_to_world(c), 0.3)
 	var tw := create_tween()
-	tw.tween_property(u, "position", mid, 0.1)
-	tw.tween_property(u, "position", start, 0.12)
+	tw.tween_property(u, "position", mid, maxf(impact, 0.1))
 	await tw.finished
+	if not is_instance_valid(u):
+		return
+	var back := create_tween()
+	back.tween_property(u, "position", start, 0.25)
 
 
-func _projectile(from: Vector3, to: Vector3, color: Color) -> void:
+func _projectile_style(id: String) -> String:
+	match id:
+		"shoot", "volley":
+			return "arrow"
+		"fireball":
+			return "fireball"
+		"thorn_lash":
+			return "thorn"
+	return "orb"
+
+
+## Fly a projectile along an arc. Arrows are shafts that point along their flight; fireballs
+## are larger, light the ground and trail embers; orbs are small glowing motes.
+func _projectile(from: Vector3, to: Vector3, color: Color, style := "orb") -> void:
 	var m := MeshInstance3D.new()
-	var s := SphereMesh.new()
-	s.radius = 0.12
-	s.height = 0.24
-	m.mesh = s
-	m.material_override = Mats.color(color, true)
+	match style:
+		"arrow":
+			var shaft := CylinderMesh.new()
+			shaft.top_radius = 0.015
+			shaft.bottom_radius = 0.015
+			shaft.height = 0.55
+			m.mesh = shaft
+			m.material_override = Mats.color(Color(0.55, 0.4, 0.25))
+		"fireball":
+			var s := SphereMesh.new()
+			s.radius = 0.2
+			s.height = 0.4
+			m.mesh = s
+			m.material_override = Mats.color(Color(1.0, 0.55, 0.15), true)
+			var l := OmniLight3D.new()
+			l.light_color = Color(1.0, 0.5, 0.15)
+			l.light_energy = 2.5
+			l.omni_range = 3.0
+			m.add_child(l)
+		_:
+			var s := SphereMesh.new()
+			s.radius = 0.1
+			s.height = 0.2
+			m.mesh = s
+			m.material_override = Mats.color(color, true)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(m)
 	m.position = from
+	if style != "arrow":
+		Fx.trail(m, color if style != "fireball" else Color(1.0, 0.4, 0.1), 0.1 if style == "fireball" else 0.06)
+	var dur := clampf(from.distance_to(to) * 0.06, 0.2, 0.5)
+	var arc := clampf(from.distance_to(to) * 0.12, 0.2, 1.2) if style in ["arrow", "fireball"] else 0.1
+	var step := func(t: float) -> void:
+		var p := from.lerp(to, t) + Vector3(0, sin(t * PI) * arc, 0)
+		if style == "arrow" and p.distance_to(m.position) > 0.001:
+			m.look_at(p, Vector3.UP)
+			m.rotate_object_local(Vector3.RIGHT, -PI / 2.0)
+		m.position = p
 	var tw := create_tween()
-	tw.tween_property(m, "position", to, clampf(from.distance_to(to) * 0.05, 0.15, 0.4))
+	tw.tween_method(step, 0.0, 1.0, dur)
 	await tw.finished
 	m.queue_free()
+
+
+## Impact and casting effects per ability.
+func _ability_vfx(u: Unit, id: String, c: Vector2i, color: Color) -> void:
+	var at := grid.cell_to_world(c)
+	match id:
+		"fireball":
+			Fx.burst(self, at + Vector3(0, 0.4, 0), Color(1.0, 0.55, 0.15), 60, 4.5, 0.16, 0.7)
+			Fx.burst(self, at + Vector3(0, 0.4, 0), Color(1.0, 0.9, 0.4), 30, 3.0, 0.1, 0.5)
+			Fx.smoke(self, at + Vector3(0, 0.6, 0), Color(0.3, 0.27, 0.25), 18, 1.0)
+			Fx.flash(self, at + Vector3(0, 1.0, 0), Color(1.0, 0.55, 0.2), 8.0, 6.0, 0.6)
+		"volley":
+			Fx.burst(self, at + Vector3(0, 0.2, 0), Color(0.75, 0.65, 0.5), 30, 2.0, 0.06, 0.4, false, false)
+		"smite":
+			Fx.burst(self, at + Vector3(0, 0.8, 0), Color(1.0, 0.9, 0.5), 40, 3.0, 0.1, 0.6)
+			Fx.flash(self, at + Vector3(0, 1.2, 0), Color(1.0, 0.9, 0.55), 5.0, 4.0)
+		"entangle":
+			Fx.burst(self, at + Vector3(0, 0.1, 0), Color(0.35, 0.75, 0.25), 50, 1.6, 0.1, 1.0, true, false)
+		"summon_wolves":
+			Fx.smoke(self, u.position + Vector3(0, 0.4, 0), Color(0.45, 0.6, 0.4), 16, 0.9)
+		"teleport":
+			Fx.burst(self, u.position + Vector3(0, 0.7, 0), Color(0.65, 0.45, 1.0), 40, 2.5, 0.09, 0.6)
+			Fx.flash(self, u.position + Vector3(0, 1.0, 0), Color(0.65, 0.45, 1.0), 3.0, 3.0)
+		"fog_cloud":
+			Fx.smoke(self, at + Vector3(0, 0.5, 0), Color(0.8, 0.82, 0.85), 30, 1.3)
+		"sanctuary", "shield_of_faith", "lay_on_hands":
+			Fx.burst(self, at + Vector3(0, 0.2, 0), Color(1.0, 0.88, 0.45), 30, 1.3, 0.07, 1.1, true)
+		"arcane_shield":
+			Fx.burst(self, at + Vector3(0, 0.7, 0), Color(0.45, 0.85, 1.0), 30, 1.8, 0.07, 0.7)

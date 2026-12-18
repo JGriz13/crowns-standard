@@ -1,9 +1,9 @@
 class_name Unit
 extends Node3D
+## One piece on the battlefield. Holds per-battle state; rules live in battle.gd.
 
 ## Physics layer of unit click bodies (tiles stay on layer 1).
 const PICK_LAYER := 2
-## One piece on the battlefield. Holds per-battle state; rules live in battle.gd.
 
 var type_id := ""
 var data := {}
@@ -20,21 +20,26 @@ var charges := {}    # ability id -> uses left this battle, for limited abilitie
 var statuses := {}   # status id -> rounds remaining
 
 var model: UnitModel
+var bar: UnitBar     # screen-space health plate, owned by the HUD
+var team_color := Color.WHITE
 var _ring: MeshInstance3D
-var _label: Label3D
+var _ring_mat: StandardMaterial3D
 var _shield_mesh: MeshInstance3D
+var _active := false
+var _t := 0.0
 
 
-func setup(p_type: String, p_team: int, team_color: Color) -> void:
+func setup(p_type: String, p_team: int, p_team_color: Color) -> void:
 	type_id = p_type
 	data = Catalog.UNITS[p_type]
 	team = p_team
+	team_color = p_team_color
 	max_hp = data["hp"]
 	hp = max_hp
 	for id: String in data["abilities"]:
 		if Catalog.ABILITIES[id].has("charges"):
 			charges[id] = Catalog.ABILITIES[id]["charges"]
-	_build(team_color)
+	_build()
 	face(Vector3(1 if team == 0 else -1, 0, 0))
 	refresh()
 
@@ -54,37 +59,58 @@ func face(dir: Vector3) -> void:
 
 
 func refresh() -> void:
-	var text := "%s\n%d/%d" % [data["name"], hp, max_hp]
-	if shield > 0:
-		text += " +%d" % shield
-	var tags := PackedStringArray()
-	for s: String in statuses:
-		tags.append(Catalog.STATUS_NAMES.get(s, s))
-	if not tags.is_empty():
-		text += "\n" + ", ".join(tags)
-	_label.text = text
 	_shield_mesh.visible = shield > 0
+	if bar:
+		var tags := PackedStringArray()
+		for s: String in statuses:
+			tags.append(Catalog.STATUS_NAMES.get(s, s))
+		bar.set_values(hp, max_hp, shield, tags)
 
 
 ## Dim units that are finished for the round; highlight the one currently activating.
 func set_state_look(done: bool, active: bool) -> void:
-	_label.modulate = Color(0.5, 0.5, 0.5) if done else (Color(1.0, 0.9, 0.45) if active else Color.WHITE)
-	_ring.scale = Vector3(1.15, 1, 1.15) if active else Vector3.ONE
+	_active = active
+	if bar:
+		bar.set_look(done, active)
+	_ring_mat.emission_energy_multiplier = 0.3 if done else (1.6 if active else 0.8)
 
 
-func _build(team_color: Color) -> void:
+func _process(delta: float) -> void:
+	_t += delta
+	# The activating unit's ring gently pulses so it's obvious whose turn it is.
+	var s := 1.0 + (sin(_t * 5.0) * 0.06 + 0.08 if _active else 0.0)
+	_ring.scale = Vector3(s, 1, s)
+
+
+func _build() -> void:
+	# Team ring: a glowing band on the tile so sides read instantly, even mid-melee.
 	_ring = MeshInstance3D.new()
-	var ring := CylinderMesh.new()
-	ring.top_radius = 0.42
-	ring.bottom_radius = 0.44
-	ring.height = 0.05
-	_ring.mesh = ring
-	_ring.position.y = 0.025
-	_ring.material_override = Mats.color(team_color)
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.36
+	torus.outer_radius = 0.45
+	_ring.mesh = torus
+	_ring.scale = Vector3.ONE
+	_ring.position.y = 0.02
+	_ring_mat = StandardMaterial3D.new()
+	_ring_mat.albedo_color = team_color
+	_ring_mat.emission_enabled = true
+	_ring_mat.emission = team_color
+	_ring_mat.emission_energy_multiplier = 0.8
+	_ring.material_override = _ring_mat
+	_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ring)
+	var disc := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.4
+	cyl.bottom_radius = 0.4
+	cyl.height = 0.01
+	disc.mesh = cyl
+	disc.position.y = 0.006
+	disc.material_override = Mats.color(Color(team_color.r, team_color.g, team_color.b, 0.28))
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(disc)
 
 	model = UnitModel.create(type_id, team_color)
-	model.position.y = 0.05
 	add_child(model)
 
 	# Click target so units can be picked even when they hide the tile behind them.
@@ -103,18 +129,10 @@ func _build(team_color: Color) -> void:
 
 	_shield_mesh = MeshInstance3D.new()
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.55
-	sphere.height = 1.4
+	sphere.radius = 0.58
+	sphere.height = 1.45
 	_shield_mesh.mesh = sphere
-	_shield_mesh.position.y = 0.65
-	_shield_mesh.material_override = Mats.color(Color(0.4, 0.8, 1.0, 0.25), true)
+	_shield_mesh.position.y = 0.68
+	_shield_mesh.material_override = Mats.color(Color(0.4, 0.8, 1.0, 0.22), true)
+	_shield_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_shield_mesh)
-
-	_label = Label3D.new()
-	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.no_depth_test = true
-	_label.font_size = 36
-	_label.outline_size = 10
-	_label.pixel_size = 0.005
-	_label.position.y = 1.65
-	add_child(_label)
