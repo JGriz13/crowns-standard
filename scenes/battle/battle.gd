@@ -9,6 +9,9 @@ extends Node3D
 
 enum State { SETUP, IDLE, TARGETING, BUSY, GAME_OVER }
 
+## Emitted as a round closes, with each side's unspent points (used by tools/simulate.gd).
+signal round_ended(round_num: int, mp_left: Array[int], ap_left: Array[int])
+
 const TEAM_NAMES: Array[String] = ["Azure Host", "Crimson Host"]
 const TEAM_COLORS: Array[Color] = [Color(0.25, 0.45, 0.95), Color(0.85, 0.22, 0.2)]
 const BASE_MP := 12
@@ -201,6 +204,7 @@ func _end_activation() -> void:
 
 
 func _end_round() -> void:
+	round_ended.emit(round_num, mp.duplicate(), ap.duplicate())
 	for u in units:
 		for s: String in u.statuses.keys():
 			if s == "rooted":
