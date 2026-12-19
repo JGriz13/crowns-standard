@@ -7,7 +7,7 @@ extends Node3D
 
 const KAY := "res://assets/models/kaykit/"
 const KAY_SCALE := 0.5          # KayKit figures are ~2.5 units tall; tiles are 1 unit
-const WOLF_LENGTH := 0.95       # target nose-to-tail length of a wolf, in tiles
+const WOLF_SCALE := 0.11        # about 1.1 tiles nose to tail, knee-to-waist high on the heroes
 const OUTLINE := preload("res://assets/shaders/outline.gdshader")
 
 ## Per class: model, which accessory meshes to show (all others on hand/head/chest slots are
@@ -70,7 +70,9 @@ func _build() -> void:
 	add_child(_inst)
 	_anim = _find_anim(_inst)
 	if is_wolf:
-		_inst.rotation_degrees = Vector3(-90, 180, 0)
+		# Imports upright with its feet on the origin, facing +X; turn it to the game's -Z.
+		_inst.rotation_degrees.y = 90.0
+		_inst.scale = Vector3.ONE * WOLF_SCALE
 	else:
 		_inst.scale = Vector3.ONE * KAY_SCALE
 		_inst.rotation_degrees.y = 180.0  # glTF characters face +Z; the game's forward is -Z
@@ -84,10 +86,6 @@ func _build() -> void:
 		play_loop("idle")
 		# Desynchronise idles so a row of units doesn't breathe in lockstep.
 		_anim.seek(randf() * 1.5, true)
-
-
-func _ready() -> void:
-	_fit_to_ground()
 
 
 func _configure_parts() -> void:
@@ -171,7 +169,7 @@ func _apply_materials() -> void:
 	var outline := ShaderMaterial.new()
 	outline.shader = OUTLINE
 	outline.set_shader_parameter("outline_color", team_color.lightened(0.15))
-	outline.set_shader_parameter("width", 0.035 if not is_wolf else 0.0035)
+	outline.set_shader_parameter("width", 0.035 if not is_wolf else 0.0011)
 	_outline_mats.append(outline)
 	for mi in _inst.find_children("*", "MeshInstance3D", true, false):
 		if not mi.visible:
@@ -186,7 +184,7 @@ func _apply_materials() -> void:
 				mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			elif is_wolf:
 				mat = StandardMaterial3D.new()
-				mat.albedo_color = Color(0.46, 0.44, 0.42)
+				mat.albedo_color = Color(0.72, 0.7, 0.68)
 				mat.roughness = 0.9
 				mat.albedo_texture = _fur_texture()
 				mat.uv1_triplanar = true
@@ -217,34 +215,6 @@ static func _fur_texture() -> NoiseTexture2D:
 		g.set_color(1, Color(0.85, 0.83, 0.8))
 		_fur.color_ramp = g
 	return _fur
-
-
-## Stand the model on the tile and, for the wolf, scale it to size from its real bounds.
-func _fit_to_ground() -> void:
-	var box := _visible_bounds()
-	if box.size == Vector3.ZERO:
-		return
-	if is_wolf:
-		var length := maxf(box.size.x, box.size.z)
-		var k := WOLF_LENGTH / length
-		_inst.scale = Vector3.ONE * k
-		box = _visible_bounds()
-		_inst.position.x -= box.get_center().x
-		_inst.position.z -= box.get_center().z
-	_inst.position.y -= box.position.y
-
-
-func _visible_bounds() -> AABB:
-	var inv := global_transform.affine_inverse() if is_inside_tree() else Transform3D.IDENTITY
-	var box := AABB()
-	var first := true
-	for mi: MeshInstance3D in _inst.find_children("*", "MeshInstance3D", true, false):
-		if not mi.visible:
-			continue
-		var b: AABB = inv * mi.global_transform * mi.get_aabb()
-		box = b if first else box.merge(b)
-		first = false
-	return box
 
 
 func _find_anim(n: Node) -> AnimationPlayer:
@@ -278,8 +248,9 @@ func act(key: String, kind := "") -> float:
 		return 0.0
 	if is_wolf:
 		var tw := create_tween()
-		tw.tween_property(self, "position:z", position.z - 0.35, 0.1)
-		tw.tween_property(self, "position:z", position.z, 0.15)
+		# Pounce forward and up. Moves the inner model so it follows the way the wolf is facing.
+		tw.tween_property(_inst, "position", Vector3(0, 0.18, -0.35), 0.1)
+		tw.tween_property(_inst, "position", Vector3.ZERO, 0.15)
 		return 0.1
 	var n := _anim_name(key)
 	if not _anim.has_animation(n):
