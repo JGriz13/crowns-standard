@@ -4,7 +4,6 @@ extends CanvasLayer
 
 signal end_turn_pressed
 signal ability_pressed(id: String)
-signal shift_points(to_movement: bool)
 signal archetype_chosen(id: String)
 signal mode_chosen(mode: String)
 signal restart_pressed
@@ -13,8 +12,7 @@ signal roster_pressed(unit_index: int)
 var _turn_label: Label
 var _mp_pips: PipBar
 var _ap_pips: PipBar
-var _to_mp: Button
-var _to_ap: Button
+var _points_owner: Label
 var _end_btn: Button
 var _end_pulse := false
 var _t := 0.0
@@ -51,14 +49,22 @@ func _ready() -> void:
 
 # --- Public API -----------------------------------------------------------
 
-func update_turn(round_num: int, status: String, color: Color, commander: String, mp: int, ap: int,
-		mp_cap := 0, ap_cap := 0) -> void:
+func update_turn(round_num: int, status: String, color: Color, commander: String) -> void:
 	_turn_label.text = "Round %d  -  %s\n%s" % [round_num, status, commander]
 	_turn_label.modulate = color.lightened(0.35)
+
+
+## Show the selected unit's own points. Every unit has its own, refilled each round.
+func update_points(unit_name: String, mp: int, mp_cap: int, ap: int, ap_cap: int) -> void:
+	_points_owner.text = "%s's points" % unit_name
 	_mp_pips.set_values(mp, mp_cap)
 	_ap_pips.set_values(ap, ap_cap)
-	_to_mp.disabled = ap <= 0
-	_to_ap.disabled = mp <= 0
+
+
+func clear_points() -> void:
+	_points_owner.text = "No unit selected"
+	_mp_pips.set_values(0, 0)
+	_ap_pips.set_values(0, 0)
 
 
 ## The End button says what it will do: hold an untouched unit, or finish the current one.
@@ -216,22 +222,13 @@ func _build_top_bar() -> void:
 	row.add_child(_turn_label)
 	row.add_child(_spacer())
 
+	_points_owner = Label.new()
+	row.add_child(_points_owner)
 	_mp_pips = PipBar.new("MOVEMENT", Color(0.45, 0.8, 1.0))
-	_mp_pips.tooltip_text = "Movement Points left this round, shared by your whole army. Each tile costs 1 (forest/water 2, +1 per level climbed)."
+	_mp_pips.tooltip_text = "This unit's own Movement. Each tile costs 1 (forest and water 2, +1 per level climbed). Walking further uses its Action Points."
 	row.add_child(_mp_pips)
-	var convert := VBoxContainer.new()
-	convert.add_theme_constant_override("separation", 2)
-	_to_mp = _button("Action -> Move", func(): shift_points.emit(true))
-	_to_mp.tooltip_text = "Trade 1 Action Point for 1 Movement Point."
-	_to_mp.add_theme_font_size_override("font_size", 12)
-	_to_ap = _button("Move -> Action", func(): shift_points.emit(false))
-	_to_ap.tooltip_text = "Trade 1 Movement Point for 1 Action Point."
-	_to_ap.add_theme_font_size_override("font_size", 12)
-	convert.add_child(_to_mp)
-	convert.add_child(_to_ap)
-	row.add_child(convert)
 	_ap_pips = PipBar.new("ACTION", Color(1.0, 0.75, 0.35))
-	_ap_pips.tooltip_text = "Action Points left this round, shared by your whole army. Abilities cost the AP shown on their buttons."
+	_ap_pips.tooltip_text = "This unit's own Action Points. Abilities cost the AP on their buttons; if it runs short, the rest comes out of its Movement."
 	row.add_child(_ap_pips)
 
 	row.add_child(_spacer())

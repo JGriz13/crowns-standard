@@ -115,15 +115,15 @@ func _key(name: String) -> void:
 
 func _info() -> String:
 	var lines := PackedStringArray()
-	lines.append("round %d  team %d (%s)  state %d  MP %s AP %s  active %s" % [b.round_num, b.team,
-		"AI" if b.ai_teams[b.team] else "human", b.state, b.mp, b.ap,
+	lines.append("round %d  team %d (%s)  state %d  active %s" % [b.round_num, b.team,
+		"AI" if b.ai_teams[b.team] else "human", b.state,
 		b.active_unit.type_id if b.active_unit else "-"])
 	for u: Unit in b.units:
 		var s := _cell_screen(u.cell)
 		var cds := []
 		for k in u.cooldowns:
 			cds.append("%s:%d" % [k, u.cooldowns[k]])
-		lines.append("%s %-8s cell=(%d,%d) h=%d hp=%d/%d sh=%d act=%s acted=%s move=%d screen=(%d,%d) cd=%s ch=%s st=%s" % [
+		lines.append("%s %-8s cell=(%d,%d) h=%d hp=%d/%d sh=%d act=%s acted=%s move=%d ap=%d screen=(%d,%d) cd=%s ch=%s st=%s" % [
 			"AZ" if u.team == 0 else "CR", u.type_id, u.cell.x, u.cell.y, b.grid.height[u.cell], u.hp, u.max_hp,
-			u.shield, u.activated, u.acted, u.move_left, s.x, s.y, cds, u.charges, u.statuses.keys()])
+			u.shield, u.activated, u.acted, u.move_left, u.ap_left, s.x, s.y, cds, u.charges, u.statuses.keys()])
 	return "\n".join(lines)

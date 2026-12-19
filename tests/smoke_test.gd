@@ -48,21 +48,21 @@ func _run() -> void:
 	check(b.units.size() == 10 and find(0, "commander") == null, "5 specialists per side, no commander on the board")
 	b.start_battle("marshal", "ember")
 	check(b.round_num == 1 and b.team == 0, "Round 1: Azure activates first")
-	check(b.mp[0] == 13 and b.ap[0] == 8 and b.mp[1] == 11, "Per-round pools: 11+2 MP (Swift Marshal) vs 11 MP, 8 AP")
+	check(find(0, "paladin").ap_left == 2 and find(0, "wizard").ap_left == 2, "Every unit has its own 2 Action Points")
 	check(find(0, "paladin").move_left == 5 and find(1, "paladin").move_left == 4, "Swift Marshal gives +1 speed")
 
 	# Moving commits the activation to that unit.
 	var pal := find(0, "paladin")
 	b._select(pal)
 	await b._move(pal, Vector2i(3, 10))
-	check(pal.cell == Vector2i(3, 10) and b.mp[0] == 12 and b.active_unit == pal, "Paladin moves 1 tile for 1 MP and becomes the active unit")
+	check(pal.cell == Vector2i(3, 10) and pal.move_left == 4 and find(0, "wizard").move_left == 5 and b.active_unit == pal, "Walking spends only the paladin's own Movement; it becomes the active unit")
 	check(b._can_use(find(0, "wizard"), "magic_missile") != "", "Other units can't act mid-activation")
 
 	var rr := find(1, "ranger")
 	b.grid.move_unit(rr, Vector2i(4, 10))
 	rr.position = b.grid.cell_to_world(rr.cell)
 	await b._use_ability(pal, "strike", rr.cell)
-	check(rr.hp == 10 and b.ap[0] == 7, "Strike deals 4 and costs 1 AP")
+	check(rr.hp == 10 and pal.ap_left == 1, "Strike deals 4 and costs the paladin 1 AP")
 	check(not pal.cooldowns.has("strike"), "Basic attacks have no cooldown")
 	check(b.team == 0 and b.active_unit == pal, "Activation continues while the paladin can still move")
 	b._end_activation()
@@ -87,7 +87,7 @@ func _run() -> void:
 	check(Vector2i(3, 8) in b._valid_targets(wiz, "fireball"), "Fireball can target the forest at range 2")
 	await b._use_ability(wiz, "fireball", Vector2i(3, 8))
 	check(b.grid.terrain[Vector2i(3, 8)] == BattleGrid.Terrain.BURNING, "Fireball sets the forest ablaze")
-	check(b.ap[0] == 4 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3 AP; 2-round cooldown")
+	check(wiz.ap_left == 0 and wiz.move_left == 4 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3: both Action Points plus 1 borrowed Movement; 2-round cooldown")
 	b._end_activation()
 
 	# Cover halves ranged damage.
@@ -183,19 +183,32 @@ func _run() -> void:
 	check(pb._pick_candidates(usp)[0] == some.cell, "Clicking a unit's body picks the unit")
 	pb.queue_free()
 
-	# Empty Movement pool: a unit with speed left still can't move, and the panel says why.
+	# Personal budgets: whoever activates last can still move, and points trade within the unit.
 	var eb: Node = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(eb)
 	await process_frame
-	eb.start_battle("warden", "ember")
+	eb.start_battle("warden", "archmage")
+	var er := find_in(eb, 0, "ranger")
+	for u: Unit in eb.units:
+		if u.team == 0 and u != er:
+			u.activated = true
+			u.move_left = 0
+			u.ap_left = 0
+	eb._select(er)
+	check(er.move_left == 5 and er.ap_left == 2 and not eb.reach["costs"].is_empty(), "The last unit to activate still has all of its own points")
+	check(eb.reach["costs"].values().max() == 7, "A unit can walk its 5 Movement plus 2 borrowed Action")
+	check(find_in(eb, 1, "ranger").ap_left == 3, "Archmage Regent gives every unit +1 Action")
 	var ep := find_in(eb, 0, "paladin")
-	eb.mp[0] = 0
+	ep.activated = false
+	ep.move_left = 1
+	ep.ap_left = 2
+	check(eb._can_use(ep, "smite") == "", "A 3-cost ability can borrow 1 Movement")
+	ep.move_left = 0
+	check(eb._can_use(ep, "smite").contains("needs 3"), "...but not when the unit has walked too far")
+	ep.move_left = 4
+	ep.statuses["rooted"] = 1
 	eb._select(ep)
-	check(ep.move_left > 0 and eb.reach["costs"].is_empty(), "With the Movement pool empty, a fresh unit has no moves")
-	check(eb._unit_info(ep).contains("Movement pool is empty"), "The unit panel explains the empty Movement pool")
-	eb._on_shift_button(true)
-	eb._select(ep)
-	check(eb.mp[0] == 1 and not eb.reach["costs"].is_empty(), "Trading 1 Action Point for Movement lets it move again")
+	check(eb.reach["costs"].is_empty() and eb._can_use(ep, "smite") == "", "A rooted unit can't walk but can still use abilities")
 	eb.queue_free()
 
 	# The AI can play a stretch of a real battle without errors.

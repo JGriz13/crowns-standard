@@ -1,6 +1,6 @@
 class_name PipBar
 extends Control
-## A labelled row of pips for a command-point pool: filled pips are points left this round,
+## A labelled row of pips for a unit's points: filled pips are points left this round,
 ## hollow pips are points already spent. Can flash red to say "you're out of these".
 
 var title := ""
@@ -14,7 +14,7 @@ func _init(p_title: String, p_color: Color) -> void:
 	title = p_title
 	color = p_color
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	custom_minimum_size = Vector2(250, 40)
+	custom_minimum_size = Vector2(150, 40)
 
 
 func set_values(p_value: int, p_capacity: int) -> void:
@@ -23,7 +23,7 @@ func set_values(p_value: int, p_capacity: int) -> void:
 	queue_redraw()
 
 
-## Pulse red for a moment, e.g. when the player tries to move with an empty Movement pool.
+## Pulse red for a moment, e.g. when the player tries to move somewhere it can't reach.
 func warn() -> void:
 	_warn = 1.0
 	set_process(true)
@@ -39,7 +39,7 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
 	var c := color.lerp(Color(1, 0.25, 0.2), _warn * (0.5 + 0.5 * sin(_warn * 30.0)))
-	draw_string(font, Vector2(0, 15), "%s  %d" % [title, value], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, c)
+	draw_string(font, Vector2(0, 15), "%s  %d" % [title, value] if capacity > 0 else title, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, c)
 	var x := 0.0
 	var pip := Vector2(12, 12)
 	for i in capacity:

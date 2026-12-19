@@ -16,8 +16,9 @@ signal ability_used(unit: Unit, id: String, before: Dictionary)
 
 const TEAM_NAMES: Array[String] = ["Azure Host", "Crimson Host"]
 const TEAM_COLORS: Array[Color] = [Color(0.25, 0.45, 0.95), Color(0.85, 0.22, 0.2)]
-const BASE_MP := 11
-const BASE_AP := 8
+## Every unit gets its own points each round: Movement equal to its speed, plus this much Action.
+## The two trade 1:1 automatically within the unit (see points_left).
+const UNIT_AP := 2
 const BURN_DAMAGE := 3
 ## Starting army for the left side; the right side is mirrored.
 const ARMY := [
@@ -26,6 +27,7 @@ const ARMY := [
 ]
 
 const MOVE_COLOR := Color(0.3, 0.6, 1.0, 0.4)
+const MOVE_FAR_COLOR := Color(1.0, 0.65, 0.2, 0.4)  # reachable, but costs Action Points too
 const ENEMY_COLOR := Color(1.0, 0.35, 0.2, 0.45)
 const ALLY_COLOR := Color(0.3, 1.0, 0.45, 0.45)
 const AREA_COLOR := Color(1.0, 0.25, 0.15, 0.5)
@@ -41,8 +43,6 @@ var units: Array[Unit] = []
 var zones: Array[Dictionary] = []  # {type, center, radius, team, turns, node}
 var archetypes: Array[String] = ["", ""]
 var team := 0                       # side whose activation it is
-var mp: Array[int] = [0, 0]         # Movement Points left this round, per side
-var ap: Array[int] = [0, 0]         # Action Points left this round, per side
 var round_num := 1
 var state := State.SETUP
 var selected: Unit = null
@@ -55,8 +55,6 @@ var ai_teams: Array[bool] = [false, false]  # which sides the computer plays
 var _ai: BattleAI = null
 var _ai_busy := false
 var _setup_team := 0
-var _mp_cap: Array[int] = [0, 0]   # pool sizes at round start, for the pip display
-var _ap_cap: Array[int] = [0, 0]
 var _last_mouse := Vector2(-1, -1)
 var _targets: Array[Vector2i] = []
 var _range_layer: Node3D
@@ -85,7 +83,6 @@ func _ready() -> void:
 	add_child(hud)
 	hud.end_turn_pressed.connect(_on_end_pressed)
 	hud.ability_pressed.connect(_on_ability_button)
-	hud.shift_points.connect(_on_shift_button)
 	hud.mode_chosen.connect(_on_mode_chosen)
 	hud.roster_pressed.connect(_on_roster_pressed)
 	hud.archetype_chosen.connect(_on_archetype_chosen)
@@ -227,11 +224,6 @@ func _on_ability_button(id: String) -> void:
 		_on_ability_pressed(id)
 
 
-func _on_shift_button(to_movement: bool) -> void:
-	if _human_turn():
-		_on_shift_points(to_movement)
-
-
 ## Let the computer play its activation, with a short pause so the player can follow along.
 func _run_ai() -> void:
 	if _ai_busy or _ai == null or state == State.GAME_OVER or not ai_teams[team]:
@@ -244,18 +236,14 @@ func _run_ai() -> void:
 
 
 func _start_round() -> void:
-	for t in 2:
-		var arch: Dictionary = Catalog.ARCHETYPES[archetypes[t]]
-		mp[t] = BASE_MP + arch.get("mp_bonus", 0)
-		ap[t] = BASE_AP + arch.get("ap_bonus", 0)
-		_mp_cap[t] = mp[t]
-		_ap_cap[t] = ap[t]
 	hud.add_log("[b]Round %d[/b]: %s moves first." % [round_num, TEAM_NAMES[_first_team()]])
 	hud.show_banner("Round %d" % round_num, Color(0.95, 0.9, 0.75))
 	for u in units.duplicate():
 		u.activated = false
 		u.acted = false
-		u.move_left = 0 if u.statuses.has("rooted") else speed_of(u)
+		u.move_left = speed_of(u)
+		u.ap_left = action_of(u)
+		u.moved = 0
 		for k: String in u.cooldowns.keys():
 			u.cooldowns[k] -= 1
 			if u.cooldowns[k] <= 0:
@@ -275,6 +263,35 @@ func speed_of(u: Unit) -> int:
 	return u.data["move"] + Catalog.ARCHETYPES[archetypes[u.team]].get("speed_bonus", 0)
 
 
+## A unit's Action Points per round, including Commander bonuses.
+func action_of(u: Unit) -> int:
+	return UNIT_AP + Catalog.ARCHETYPES[archetypes[u.team]].get("ap_bonus", 0)
+
+
+## Everything this unit can still spend. Movement and Action trade 1:1, so an ability may borrow
+## Movement and a long walk may borrow Action.
+func points_left(u: Unit) -> int:
+	return u.move_left + u.ap_left
+
+
+## How far the unit can walk now. Rooted units keep their points but can't spend them on walking.
+func walk_budget(u: Unit) -> int:
+	return 0 if u.statuses.has("rooted") else points_left(u)
+
+
+func _pay_walk(u: Unit, cost: int) -> void:
+	var own := mini(u.move_left, cost)
+	u.move_left -= own
+	u.ap_left -= cost - own
+	u.moved += cost
+
+
+func _pay_action(u: Unit, cost: int) -> void:
+	var own := mini(u.ap_left, cost)
+	u.ap_left -= own
+	u.move_left -= cost - own
+
+
 func _first_team() -> int:
 	return (round_num + 1) % 2
 
@@ -286,11 +303,6 @@ func _begin_activation(t: int) -> void:
 	for cand in [t, 1 - t]:
 		var ready := _ready_units(cand)
 		if ready.is_empty():
-			continue
-		if mp[cand] == 0 and ap[cand] == 0:
-			for u in ready:
-				u.activated = true
-			hud.add_log("%s has no Command Points left; its remaining units hold." % TEAM_NAMES[cand])
 			continue
 		team = cand
 		active_unit = null
@@ -325,7 +337,12 @@ func _end_activation() -> void:
 
 
 func _end_round() -> void:
-	round_ended.emit(round_num, mp.duplicate(), ap.duplicate())
+	var mp_left: Array[int] = [0, 0]
+	var ap_left: Array[int] = [0, 0]
+	for u in units:
+		mp_left[u.team] += u.move_left
+		ap_left[u.team] += u.ap_left
+	round_ended.emit(round_num, mp_left, ap_left)
 	for u in units:
 		for s: String in u.statuses.keys():
 			if s == "rooted":
@@ -359,20 +376,6 @@ func _ready_units(t: int) -> Array[Unit]:
 func _commit(u: Unit) -> void:
 	if active_unit == null:
 		active_unit = u
-
-
-func _on_shift_points(to_movement: bool) -> void:
-	if state != State.IDLE and state != State.TARGETING:
-		return
-	if to_movement and ap[team] > 0:
-		ap[team] -= 1
-		mp[team] += 1
-	elif not to_movement and mp[team] > 0:
-		mp[team] -= 1
-		ap[team] += 1
-	if selected and state == State.IDLE:
-		_select(selected)
-	_refresh_all()
 
 
 # --- Input ----------------------------------------------------------------
@@ -505,9 +508,14 @@ func _on_click(c: Vector2i) -> void:
 		_inspect(u)
 	elif selected and reach.get("costs", {}).has(c):
 		_move(selected, c)
-	elif selected and selected.team == team and selected.move_left > 0 and mp[team] == 0:
+	elif selected and _is_controllable(selected):
 		hud.warn_movement()
-		hud.add_log("Out of Movement Points this round. Trade Action Points with 'Action -> Move'.")
+		if selected.statuses.has("rooted"):
+			hud.add_log("The %s is rooted and can't walk this activation." % selected.data["name"])
+		elif points_left(selected) == 0:
+			hud.add_log("The %s has no points left this round." % selected.data["name"])
+		else:
+			hud.add_log("The %s can't reach that tile." % selected.data["name"])
 
 
 func _cancel() -> void:
@@ -546,8 +554,13 @@ func _select(u: Unit) -> void:
 	ability_id = ""
 	_targets.clear()
 	state = State.IDLE
-	reach = grid.reachable(u.cell, mini(u.move_left, mp[team]), u.team)
-	_show_cells(reach["costs"].keys(), MOVE_COLOR)
+	reach = grid.reachable(u.cell, walk_budget(u), u.team)
+	# Blue: paid with Movement alone. Amber: the walk would also use up Action Points. Once the
+	# unit has used its ability, spare Action has no other use, so everything is blue.
+	_clear(_range_layer)
+	for c: Vector2i in reach["costs"]:
+		var borrows: bool = reach["costs"][c] > u.move_left and not u.acted
+		_make_marker(c, MOVE_FAR_COLOR if borrows else MOVE_COLOR, _range_layer)
 	_clear(_aoe_layer)
 	_refresh_all()
 
@@ -601,7 +614,11 @@ func _update_hover(c: Vector2i) -> void:
 			text += "\n>> No line of sight (blocked by rock)"
 	elif state == State.IDLE and selected and reach.get("costs", {}).has(c):
 		var cost: int = reach["costs"][c]
-		text += "\n>> Move here: %d MP (pool %d -> %d)" % [cost, mp[team], mp[team] - cost]
+		var borrowed := maxi(0, cost - selected.move_left)
+		text += "\n>> Move here: costs %d" % cost
+		if borrowed > 0:
+			text += " (%d from Action)" % borrowed
+		text += "\nLeaves Movement %d, Action %d" % [selected.move_left - (cost - borrowed), selected.ap_left - borrowed]
 		_show_path(selected, c, cost)
 	hud.set_hover(text)
 
@@ -614,8 +631,7 @@ func _move(u: Unit, dest: Vector2i) -> void:
 	_commit(u)
 	var cost: int = reach["costs"][dest]
 	var path := grid.path_to(reach, dest)
-	mp[team] -= cost
-	u.move_left -= cost
+	_pay_walk(u, cost)
 	state = State.BUSY
 	_clear(_range_layer)
 	_clear(_aoe_layer)
@@ -716,8 +732,8 @@ func _can_use(u: Unit, id: String) -> String:
 		return "%s recharges in %d round(s)." % [ab["name"], u.cooldowns[id]]
 	if u.charges.has(id) and u.charges[id] <= 0:
 		return "%s has no uses left this battle." % ab["name"]
-	if ap[team] < ab["cost"]:
-		return "Not enough Action Points (%s needs %d)." % [ab["name"], ab["cost"]]
+	if points_left(u) < ab["cost"]:
+		return "%s needs %d points; the %s has %d left." % [ab["name"], ab["cost"], u.data["name"], points_left(u)]
 	return ""
 
 
@@ -779,7 +795,7 @@ func _hidden_by_fog(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
 func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
 	_commit(u)
 	var ab: Dictionary = Catalog.ABILITIES[id]
-	ap[team] -= ab["cost"]
+	_pay_action(u, ab["cost"])
 	u.acted = true
 	var cd := _cooldown_of(ab)
 	if cd > 0:
@@ -861,8 +877,6 @@ func _resolve(u: Unit, ab: Dictionary, c: Vector2i, id := "") -> void:
 			_float(t, "+%d Shield" % ab["shield"], Color(0.5, 0.85, 1.0))
 		if ab.has("status"):
 			t.statuses[ab["status"]] = ab["status_turns"]
-			if ab["status"] == "rooted":
-				t.move_left = 0
 			_float(t, Catalog.STATUS_NAMES[ab["status"]], Color(0.8, 1.0, 0.6))
 		t.refresh()
 
@@ -893,7 +907,6 @@ func _summon_wolves(u: Unit) -> void:
 		if grid.is_passable(n) and not grid.units.has(n):
 			var w := _spawn("wolf", u.team, n)
 			w.activated = true
-			w.move_left = 0
 			w.scale = Vector3.ONE * 0.01
 			create_tween().tween_property(w, "scale", Vector3.ONE, 0.3)
 			count += 1
@@ -941,7 +954,7 @@ func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 		d += arch.get("fire_bonus", 0)
 	if arch.has("flank_melee") and _flanked(att, t, arch["flank_range"]):
 		d += arch["flank_melee"] if kind == "melee" else arch["flank_ranged"]
-	if kind == "melee" and arch.has("charge_bonus") and speed_of(att) - att.move_left >= 3:
+	if kind == "melee" and arch.has("charge_bonus") and att.moved >= 3:
 		d += arch["charge_bonus"]
 	if kind != "melee":
 		d += maxi(0, grid.height[att.cell] - grid.height[t.cell])
@@ -1081,7 +1094,12 @@ func _refresh_all() -> void:
 	var commander: String = Catalog.ARCHETYPES[archetypes[team]]["name"] if archetypes[team] != "" else ""
 	var status := "%s%s to act  -  ready: %d vs %d" % [TEAM_NAMES[team], " (AI)" if ai_teams[team] else "",
 		_ready_units(0).size(), _ready_units(1).size()]
-	hud.update_turn(round_num, status, TEAM_COLORS[team], commander, mp[team], ap[team], _mp_cap[team], _ap_cap[team])
+	hud.update_turn(round_num, status, TEAM_COLORS[team], commander)
+	var shown := active_unit if active_unit != null else selected
+	if shown != null and shown.team == team and not shown.activated:
+		hud.update_points(shown.data["name"], shown.move_left, speed_of(shown), shown.ap_left, action_of(shown))
+	else:
+		hud.clear_points()
 	_update_end_button()
 	_update_roster()
 	for u in units:
@@ -1100,12 +1118,10 @@ func _unit_info(u: Unit) -> String:
 	if u.activated:
 		s += "\nDONE: already activated this round"
 	elif u.team == team:
-		s += "\nSpeed left %d  (army Movement pool %d)    %s" % [u.move_left, mp[team],
+		s += "\nMovement %d    Action %d    %s" % [u.move_left, u.ap_left,
 			"Ability used" if u.acted else "Ability ready"]
 		if u.statuses.has("rooted"):
-			s += "\nROOTED: can't move this activation"
-		elif u.move_left > 0 and mp[team] == 0:
-			s += "\nCan't move: the army's Movement pool is empty.\nUse 'Action -> Move' to trade Action Points for movement."
+			s += "\nROOTED: can't walk this activation"
 	else:
 		s += "\nWaiting to activate"
 	for tr: String in u.data.get("traits", []):
@@ -1120,7 +1136,7 @@ func _update_end_button() -> void:
 		hud.set_end_button("%s is acting..." % TEAM_NAMES[team] if state != State.GAME_OVER else "Battle over", false, false)
 		return
 	if active_unit != null:
-		var spent := active_unit.acted and (active_unit.move_left == 0 or mp[team] == 0)
+		var spent := active_unit.acted and walk_budget(active_unit) == 0
 		hud.set_end_button("End %s's activation" % active_unit.data["name"], true, spent or (active_unit.acted and reach.get("costs", {}).is_empty()))
 	elif selected and selected.team == team and not selected.activated:
 		hud.set_end_button("Hold %s (skip)" % selected.data["name"], true, false)
@@ -1155,6 +1171,8 @@ func _ability_rows(u: Unit) -> Array:
 	for id: String in u.data["abilities"]:
 		var ab: Dictionary = Catalog.ABILITIES[id]
 		var label := "%s   (%d AP)" % [ab["name"], ab["cost"]]
+		if u.team == team and not u.activated and not u.acted and u.ap_left < ab["cost"] and points_left(u) >= ab["cost"]:
+			label = "%s   (%d AP, uses %d Movement)" % [ab["name"], ab["cost"], ab["cost"] - u.ap_left]
 		if u.charges.has(id):
 			label += "   %d/%d left" % [u.charges[id], ab["charges"]]
 		if u.cooldowns.has(id):
@@ -1205,16 +1223,17 @@ func _show_path(u: Unit, dest: Vector2i, cost: int) -> void:
 		prev = p
 	_make_marker(dest, Color(1.0, 0.95, 0.6, 0.55), _aoe_layer, true)
 	var l := Label3D.new()
-	l.text = "%d MP" % cost
+	l.text = str(cost)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
-	l.render_priority = 6
+	l.render_priority = 10
+	l.outline_render_priority = 9
 	l.font_size = 40
 	l.outline_size = 10
 	l.pixel_size = 0.005
 	l.modulate = Color(1.0, 0.95, 0.6)
 	_aoe_layer.add_child(l)
-	l.position = grid.cell_to_world(dest) + Vector3(0, 0.45, 0)
+	l.position = grid.cell_to_world(dest) + Vector3(0, 0.7, 0)
 
 
 func _make_marker(c: Vector2i, color: Color, parent: Node3D, on_top := false) -> MeshInstance3D:

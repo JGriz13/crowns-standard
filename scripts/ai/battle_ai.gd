@@ -8,26 +8,24 @@ extends RefCounted
 ##                and the baseline the simulator measures against.
 ##   "tactical" - adds: a threat map of where enemies can hit next round (stays out of reach
 ##                when fragile), hit-and-run (act first, then retreat), focus fire on wounded
-##                targets and on enemies that haven't acted yet, Teleport escapes, Action Point
-##                budgeting across the units still to act, and MP/AP conversion.
+##                targets and on enemies that haven't acted yet, and Teleport escapes.
 
 const ROLE := {"paladin": "melee", "wolf": "melee", "ranger": "ranged", "wizard": "caster",
 	"druid": "caster", "cleric": "support"}
 const VALUE := {"wizard": 1.3, "cleric": 1.3, "ranger": 1.1, "druid": 1.1, "paladin": 1.0, "wolf": 0.5}
-const MP_WEIGHT := 0.15  # score cost of spending 1 MP from the shared pool
+const MP_WEIGHT := 0.05  # tie-breaker: prefer shorter walks (points are per unit and refill each round)
+const AP_WEIGHT := 0.1   # tie-breaker: prefer cheaper abilities
 ## How much each role cares about standing where enemies can hit it.
 const FRAGILITY := {"melee": 0.35, "ranged": 1.0, "caster": 1.0, "support": 1.0}
 
 var b: Node  # the battle
 var level := "tactical"
 ## Individual tactical behaviours, switchable for testing (tools/simulate.gd reads AI_DISABLE).
-## act_first (hit-and-run) and ap_budget are off: in 20-game tests against the greedy AI they
-## lowered the win rate (15-5 with both off vs 12-8 with both on), mainly by burning the shared
-## Movement pool on retreats and by holding back Action Points that should have been spent.
+## act_first (hit-and-run) is off: it lowered the win rate in 20-game tests, though those were
+## run when the army shared one Movement pool, so it may be worth testing again.
 var features := {"threat": true, "act_first": false, "focus": true, "save_heals": true,
-	"ap_budget": false, "convert": true, "teleport": true}
+	"teleport": true}
 var _threat := {}       # cell -> damage enemies could deal there next round
-var _ap_weight := 0.4   # score cost of spending 1 AP
 
 
 func _init(battle: Node, p_level := "tactical") -> void:
@@ -48,15 +46,9 @@ func take_activation() -> Dictionary:
 	var t: int = b.team
 	var start_round: int = b.round_num
 	var ready: Array = b._ready_units(t)
-	_ap_weight = 0.4
 	_threat = {}
-	if _on("convert"):
-		_convert_points(t, ready.size())
 	if _on("threat") or _on("save_heals"):
 		_threat = _threat_map(t)
-	if _on("ap_budget"):
-		# Spend AP more carefully when there's little of it per unit still to act.
-		_ap_weight = 0.4 * clampf(ready.size() * 2.0 / maxf(1.0, b.ap[t]), 0.6, 2.0)
 
 	var best := {}
 	for u: Unit in ready:
@@ -102,14 +94,17 @@ func _still_mine(u: Unit, t: int, start_round: int) -> bool:
 func _best_plan(u: Unit) -> Dictionary:
 	var t := u.team
 	var origin := u.cell
-	var reach: Dictionary = b.grid.reachable(origin, mini(u.move_left, b.mp[t]), t)
+	var reach: Dictionary = b.grid.reachable(origin, b.walk_budget(u), t)
 	var dests := {origin: 0}
 	dests.merge(reach["costs"])
 	var base := _pos_score(u)
 	var pos := {}
 	var best := {"unit": u, "dest": origin, "ability": {}, "order": "move_first", "score": -INF}
+	var points := [u.move_left, u.ap_left, u.moved]
 	for d: Vector2i in dests:
 		b.grid.move_unit(u, d)
+		# Pay for the walk while planning, so only abilities still affordable afterwards count.
+		b._pay_walk(u, dests[d])
 		var move_score: float = _pos_score(u) - base - dests[d] * MP_WEIGHT
 		pos[d] = move_score
 		var score := move_score
@@ -118,6 +113,9 @@ func _best_plan(u: Unit) -> Dictionary:
 			score += a["value"]
 		if score > best["score"]:
 			best = {"unit": u, "dest": d, "ability": a, "order": "move_first", "score": score}
+		u.move_left = points[0]
+		u.ap_left = points[1]
+		u.moved = points[2]
 	b.grid.move_unit(u, origin)
 
 	if _on("act_first") and float(_threat.get(origin, 0)) * 0.35 >= 2.0 and ROLE[u.type_id] != "melee":
@@ -150,7 +148,7 @@ func _best_ability(u: Unit, allow_teleport: bool) -> Dictionary:
 					best = tp
 			continue
 		for c in _candidate_targets(u, ab):
-			var v: float = _ability_value(u, ab, c) - ab["cost"] * _ap_weight
+			var v: float = _ability_value(u, ab, c) - ab["cost"] * AP_WEIGHT
 			if best.is_empty() or v > best["value"]:
 				best = {"id": id, "cell": c, "value": v}
 	return best
@@ -166,7 +164,7 @@ func _best_teleport(u: Unit, ab: Dictionary) -> Dictionary:
 		b.grid.move_unit(u, c)
 		var gain := _pos_score(u) - here
 		b.grid.move_unit(u, origin)
-		var v: float = gain - ab["cost"] * _ap_weight - 2.0  # only worth it for a real escape
+		var v: float = gain - ab["cost"] * AP_WEIGHT - 2.0  # only worth it for a real escape
 		if best.is_empty() or v > best["value"]:
 			best = {"id": "teleport", "cell": c, "value": v}
 	b.grid.move_unit(u, origin)
@@ -376,7 +374,7 @@ func _threat_map(t: int) -> Dictionary:
 		if dmg == 0:
 			continue
 		var cells := {}
-		var reach: Dictionary = b.grid.reachable(e.cell, b.speed_of(e), e.team)
+		var reach: Dictionary = b.grid.reachable(e.cell, b.speed_of(e) + b.action_of(e) - 1, e.team)  # longest walk that still leaves 1 point to attack
 		var spots: Array = reach["costs"].keys()
 		spots.append(e.cell)
 		for s: Vector2i in spots:
@@ -385,14 +383,3 @@ func _threat_map(t: int) -> Dictionary:
 		for c: Vector2i in cells:
 			th[c] = th.get(c, 0) + dmg
 	return th
-
-
-## Rebalance the point pools when one runs dry and the other has plenty.
-func _convert_points(t: int, ready: int) -> void:
-	var guard := 0
-	while b.mp[t] <= 1 and b.ap[t] >= ready * 2 + 2 and guard < 3:
-		b._on_shift_points(true)
-		guard += 1
-	while b.ap[t] <= 1 and b.mp[t] >= 4 and guard < 3:
-		b._on_shift_points(false)
-		guard += 1

@@ -11,24 +11,23 @@ expendable pieces), **not** something to copy: the board is bigger, the terrain 
 health, spells and reactions.
 
 ## Core loop
-1. **Rounds.** At the start of each round, each Commander gets a fresh pool of **Command Points**:
-   11 **Movement Points (MP)** and 8 **Action Points (AP)**, plus any Commander bonus.
-   Unspent points can be converted 1:1 between MP and AP at any time.
+1. **Rounds.** At the start of each round, **every unit gets its own points**: Movement equal to its
+   speed, plus 2 Action (and any Commander bonus). Nothing is shared, so acting last costs nothing.
 2. **Alternating activations.** Sides take turns activating **one unit at a time**: one of yours,
    then one of theirs, and so on. If one side runs out of units, the other side activates its
    remaining units one after another. The side that goes first alternates each round.
-3. **Activating a unit.** It can move up to its own speed (paying MP per tile, by terrain) and use
-   **one** ability (paying AP), in either order. The pool is shared by the whole army for the round,
-   so spending big on one unit leaves less for the rest.
+3. **Activating a unit.** It can walk (1 point per tile, more for rough terrain) and use **one**
+   ability (paying its AP cost), in either order. Movement and Action trade 1:1 automatically within
+   the unit: a long walk uses up Action, and a 3-cost ability borrows 1 Movement. So each unit
+   chooses between going far and hitting hard.
 4. **Cooldowns:** every ability except basic attacks has a cooldown of at least 2 rounds, so it
    **can't be used on that unit's next activation**. Healing is also limited per battle: Heal ×3,
    Lay on Hands ×2, Sanctuary ×2.
 5. If you select a unit and press End Activation without doing anything, it **holds** for the round.
-   When a side has no points left, its remaining units hold automatically.
 
 ## Win / lose
 - **The Commander never takes the field.** He is the player: his archetype sets army-wide
-  bonuses, and his Command Points are the orders he gives.
+  bonuses, and he decides which unit acts when.
 - **When all of a side's troops are gone, its Commander falls and that side loses.**
 - Summoned creatures (wolves, for example) don't count as troops: summons alone can't keep an army in the fight.
 
@@ -36,8 +35,8 @@ health, spells and reactions.
 Each commander gives the whole army one bonus:
 | Commander | Bonus |
 |---|---|
-| Swift Marshal | +1 speed for every unit, +2 MP per round; Charge: melee +2 after moving 3+ tiles |
-| Archmage Regent | +2 AP per round, +1 range on all spells |
+| Swift Marshal | +1 Movement for every unit; Charge: melee +2 after moving 3+ tiles |
+| Archmage Regent | +1 Action for every unit, +1 range on all spells |
 | Ember Lord | Fire damage +1 |
 | Grand Tactician | Flanking: when another of your units is within 2 tiles of the target, melee +2 and ranged/spells +1 |
 | Iron Warden | Shield wall: +1 Armor while next to another of your units |
@@ -64,7 +63,7 @@ playable yet.
 | Shallow Water | 2 | Low ground |
 | Burning | 1 | 3 damage at the start of each round to a unit standing in it; burns out to grass after 2 rounds |
 
-**Elevation:** climbing costs +1 MP per level. Ranged attacks and spells from higher ground deal
+**Elevation:** climbing costs +1 Movement per level. Ranged attacks and spells from higher ground deal
 +1 damage per level of height advantage, and rangers on high ground get +1 range. A unit standing
 higher than its attacker gets +1 Armor against that attack (melee included).
 

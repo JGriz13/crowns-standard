@@ -23,10 +23,10 @@ const DISENGAGE_COOLDOWN := 2
 
 const ARCHETYPES := {
 	"marshal": {"name": "Swift Marshal",
-		"desc": "+1 speed for every unit and +2 Movement Points every round. Charge: melee attacks deal +2 after moving 3+ tiles this activation.",
-		"mp_bonus": 2, "speed_bonus": 1, "charge_bonus": 2},
-	"archmage": {"name": "Archmage Regent", "desc": "+2 Action Points every round and +1 range on all spells.",
-		"ap_bonus": 2, "spell_range": 1},
+		"desc": "+1 Movement for every unit. Charge: melee attacks deal +2 after moving 3+ tiles this activation.",
+		"speed_bonus": 1, "charge_bonus": 2},
+	"archmage": {"name": "Archmage Regent", "desc": "+1 Action Point for every unit and +1 range on all spells.",
+		"ap_bonus": 1, "spell_range": 1},
 	"ember": {"name": "Ember Lord", "desc": "Your fire damage is +1.", "fire_bonus": 1},
 	"tactician": {"name": "Grand Tactician",
 		"desc": "Flanking: when another of your units is within 2 tiles of the target, melee attacks deal +2 and ranged attacks and spells +1.",

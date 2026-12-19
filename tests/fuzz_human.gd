@@ -56,12 +56,10 @@ func _run() -> void:
 			4:  # hover somewhere (exercises picking and path preview)
 				b._update_hover(Vector2i(rng.randi() % BattleGrid.WIDTH, rng.randi() % BattleGrid.DEPTH))
 				b._rehover()
-			5:  # point conversion, roster click, or cancel
-				match rng.randi() % 4:
-					0: b._on_shift_button(true)
-					1: b._on_shift_button(false)
-					2: b._on_roster_pressed(rng.randi() % maxi(1, b.units.size()))
-					3: _key(KEY_ESCAPE)
+			5:  # roster click, or cancel
+				match rng.randi() % 2:
+					0: b._on_roster_pressed(rng.randi() % maxi(1, b.units.size()))
+					1: _key(KEY_ESCAPE)
 			6:  # end activation (button or Space)
 				if rng.randf() < 0.5:
 					b._on_end_pressed()

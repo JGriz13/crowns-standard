@@ -1,4 +1,4 @@
-# Crown's Standard — Rules Reference (as built, commit ba194a2)
+# Crown's Standard — Rules Reference (as built)
 
 All numbers come from `scripts/data/catalog.gd` and `scenes/battle/battle.gd`.
 Ranges are in tiles, counting diagonals as 1 ("r2–6" = 2 to 6 tiles away).
@@ -6,22 +6,24 @@ Ranges are in tiles, counting diagonals as 1 ("r2–6" = 2 to 6 tiles away).
 ## 1. Rounds, activations and points
 
 **Round structure**
-1. Each side gets a fresh pool: **11 MP and 8 AP** (+ Commander bonus). Unspent points are lost at
-   round end. You can convert 1 AP ↔ 1 MP any time on your turn.
+1. Every unit gets **its own points**: Movement equal to its speed, plus **2 Action** (+ Commander
+   bonus). Unspent points are lost at round end. Nothing is shared between units.
 2. Sides **alternate activations, one unit each**. Azure goes first in odd rounds, Crimson in even rounds.
 3. **Each unit activates once per round**, whenever its owner chooses. When a side has no ready
    units left, the other side activates its remaining units back-to-back.
 4. The round ends when every unit has activated. Then zones and fires tick down and the next round
-   starts: cooldowns tick, Sanctuary heals, burning ground deals damage, and pools refill.
+   starts: cooldowns tick, Sanctuary heals, burning ground deals damage, and every unit's points refill.
 
 **One activation = one unit:**
-- Move up to its **speed** (paying MP per tile from the shared pool) and use **one ability**
-  (paying AP), in any order. Movement can be split around the ability.
+- Walk (paying its own points per tile) and use **one ability** (paying its AP cost), in any order.
+  Movement can be split around the ability.
+- Movement and Action trade 1:1 automatically within the unit. Walking past its Movement uses
+  Action (amber tiles); an ability costing more than its Action borrows Movement.
+- **Rooted** units can't walk, but keep their points for abilities.
 - After the unit's first move or ability you're **locked to it** until End Activation. The game
   ends the activation automatically once the unit has acted and can't move anymore.
 - **Hold:** select a ready unit and press End Activation without doing anything. It counts as
   that unit's activation.
-- If a side has no points left at all, its remaining units hold automatically.
 
 **Your question: "only one unit per turn, and I can't touch the Paladin again until a different
 unit has gone"?**
@@ -67,8 +69,8 @@ This applies to both sides, and area spells aimed at a tile still hit inside it.
 ## 3. Commanders
 | Commander | Effect | Notes from play and simulation |
 |---|---|---|
-| **Swift Marshal** | +1 speed for every unit (summons too), +2 MP per round. **Charge:** melee +2 after spending 3+ movement this activation | Speed adds up over a game. Charge mostly helps the Paladin and wolves |
-| **Archmage Regent** | +2 AP per round. +1 range on **spells**: Magic Missile, Fireball, Thorn Lash, Entangle | Doesn't extend Heal, Arcane Shield, Teleport, Sanctuary or Fog (they aren't tagged as spells) |
+| **Swift Marshal** | +1 Movement for every unit (summons too). **Charge:** melee +2 after spending 3+ movement this activation | Speed adds up over a game. Charge mostly helps the Paladin and wolves |
+| **Archmage Regent** | +1 Action for every unit. +1 range on **spells**: Magic Missile, Fireball, Thorn Lash, Entangle | Doesn't extend Heal, Arcane Shield, Teleport, Sanctuary or Fog (they aren't tagged as spells) |
 | **Ember Lord** | Fireball +1 damage | Burning ground stays a flat 3, unboosted. Narrow; went 1–3 in the last simulation |
 | **Grand Tactician** | Flanking: another of your units within 2 tiles of the target → melee +2, ranged or spell +1. Works on every target of an area attack | Rarely matters today because there's so little melee. A Rogue would make it shine |
 | **Iron Warden** | Shield wall: +1 Armor while next to another of your units (wolves count) | Stacks with Shield of Faith, cover and high ground: a big part of the slog |
@@ -124,7 +126,7 @@ This applies to both sides, and area spells aimed at a tile still hit inside it.
   activated, so they act from the next round.
 - Wolves **don't count as troops**: when all your non-summoned units are gone you lose, whatever
   wolves remain, and the wolves vanish.
-- Each wolf spends Movement and Action Points from the same shared pool as everyone else.
+- Each wolf has its own Movement and Action, like any other unit.
 - **Side effect:** wolves inflate a side's activation count. A Druid side with 2 wolves has
   7 activations to the enemy's 5, which gives it extra tempo. It gets to wait and react, and
   finish the round with back-to-back moves. It's also extra clicking.
