@@ -29,6 +29,13 @@ func find(t: int, type_id: String) -> Unit:
 	return null
 
 
+func find_in(battle: Node, t: int, type_id: String) -> Unit:
+	for u: Unit in battle.units:
+		if u.team == t and u.type_id == type_id:
+			return u
+	return null
+
+
 func hold(u: Unit) -> void:
 	b._select(u)
 	b._end_activation()
@@ -93,6 +100,8 @@ func _run() -> void:
 	var g: BattleGrid = b.grid
 	check(not g.has_los(Vector2i(2, 4), Vector2i(6, 4)), "A boulder blocks line of sight straight through it")
 	check(g.has_los(Vector2i(2, 5), Vector2i(6, 5)), "Clear line of sight beside the boulder")
+	check(g.has_los(Vector2i(8, 4), Vector2i(15, 4)), "High ground sees over boulders that aren't next to the target")
+	check(not g.has_los(Vector2i(8, 4), Vector2i(13, 4)), "...but not over a boulder the target is tucked behind")
 	check(g.has_cover(Vector2i(10, 5), Vector2i(10, 0)), "A unit just behind a forest has cover")
 	check(not g.has_cover(Vector2i(2, 5), Vector2i(6, 5)), "No cover in the open")
 	var br := find(0, "ranger")
@@ -173,6 +182,21 @@ func _run() -> void:
 	var usp: Vector2 = pb.rig.camera.unproject_position(some.position + Vector3(0, 0.7, 0))
 	check(pb._pick_candidates(usp)[0] == some.cell, "Clicking a unit's body picks the unit")
 	pb.queue_free()
+
+	# Empty Movement pool: a unit with speed left still can't move, and the panel says why.
+	var eb: Node = load("res://scenes/battle/battle.tscn").instantiate()
+	root.add_child(eb)
+	await process_frame
+	eb.start_battle("warden", "ember")
+	var ep := find_in(eb, 0, "paladin")
+	eb.mp[0] = 0
+	eb._select(ep)
+	check(ep.move_left > 0 and eb.reach["costs"].is_empty(), "With the Movement pool empty, a fresh unit has no moves")
+	check(eb._unit_info(ep).contains("Movement pool is empty"), "The unit panel explains the empty Movement pool")
+	eb._on_shift_button(true)
+	eb._select(ep)
+	check(eb.mp[0] == 1 and not eb.reach["costs"].is_empty(), "Trading 1 Action Point for Movement lets it move again")
+	eb.queue_free()
 
 	# The AI can play a stretch of a real battle without errors.
 	var b2: Node = load("res://scenes/battle/battle.tscn").instantiate()

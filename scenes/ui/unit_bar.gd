@@ -62,6 +62,10 @@ func _draw() -> void:
 		draw_line(Vector2(x, top + 1), Vector2(x, top + 1 + H), Color(0, 0, 0, 0.45), 1.0)
 		t += step
 	var label := "%s  %d" % [unit_name, hp]
+	if dimmed:
+		label += "  (done)"
+	elif active:
+		label = "> %s <" % label
 	var fs := 12
 	var tw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var pos := Vector2((size.x - tw) / 2.0, top - 4)

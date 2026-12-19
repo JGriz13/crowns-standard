@@ -55,6 +55,8 @@ var ai_teams: Array[bool] = [false, false]  # which sides the computer plays
 var _ai: BattleAI = null
 var _ai_busy := false
 var _setup_team := 0
+var _mp_cap: Array[int] = [0, 0]   # pool sizes at round start, for the pip display
+var _ap_cap: Array[int] = [0, 0]
 var _last_mouse := Vector2(-1, -1)
 var _targets: Array[Vector2i] = []
 var _range_layer: Node3D
@@ -85,6 +87,7 @@ func _ready() -> void:
 	hud.ability_pressed.connect(_on_ability_button)
 	hud.shift_points.connect(_on_shift_button)
 	hud.mode_chosen.connect(_on_mode_chosen)
+	hud.roster_pressed.connect(_on_roster_pressed)
 	hud.archetype_chosen.connect(_on_archetype_chosen)
 	hud.restart_pressed.connect(func(): get_tree().reload_current_scene())
 
@@ -245,7 +248,10 @@ func _start_round() -> void:
 		var arch: Dictionary = Catalog.ARCHETYPES[archetypes[t]]
 		mp[t] = BASE_MP + arch.get("mp_bonus", 0)
 		ap[t] = BASE_AP + arch.get("ap_bonus", 0)
+		_mp_cap[t] = mp[t]
+		_ap_cap[t] = ap[t]
 	hud.add_log("[b]Round %d[/b]: %s moves first." % [round_num, TEAM_NAMES[_first_team()]])
+	hud.show_banner("Round %d" % round_num, Color(0.95, 0.9, 0.75))
 	for u in units.duplicate():
 		u.activated = false
 		u.acted = false
@@ -292,7 +298,11 @@ func _begin_activation(t: int) -> void:
 		_deselect()
 		_refresh_all()
 		if ai_teams[team]:
+			hud.show_banner("%s is acting..." % TEAM_NAMES[team], TEAM_COLORS[team])
 			_run_ai.call_deferred()
+		else:
+			var who := "Your move" if ai_teams.has(true) else "%s: your move" % TEAM_NAMES[team]
+			hud.show_banner("%s - pick a unit to activate" % who, TEAM_COLORS[team])
 		return
 	_end_round()
 
@@ -380,6 +390,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
 			_cancel()
+		elif event.keycode == KEY_SPACE:
+			_end_activation()
 		elif event.keycode == KEY_TAB:
 			_select_next()
 		elif event.keycode >= KEY_1 and event.keycode <= KEY_5 and selected:
@@ -493,6 +505,9 @@ func _on_click(c: Vector2i) -> void:
 		_inspect(u)
 	elif selected and reach.get("costs", {}).has(c):
 		_move(selected, c)
+	elif selected and selected.team == team and selected.move_left > 0 and mp[team] == 0:
+		hud.warn_movement()
+		hud.add_log("Out of Movement Points this round. Trade Action Points with 'Action -> Move'.")
 
 
 func _cancel() -> void:
@@ -585,7 +600,9 @@ func _update_hover(c: Vector2i) -> void:
 		if d >= ab.get("min_range", 0) and d <= _max_range(selected, ab) and _los_blocked(selected.cell, c, ab):
 			text += "\n>> No line of sight (blocked by rock)"
 	elif state == State.IDLE and selected and reach.get("costs", {}).has(c):
-		text += "\n>> Move here: %d MP" % reach["costs"][c]
+		var cost: int = reach["costs"][c]
+		text += "\n>> Move here: %d MP (pool %d -> %d)" % [cost, mp[team], mp[team] - cost]
+		_show_path(selected, c, cost)
 	hud.set_hover(text)
 
 
@@ -804,7 +821,7 @@ func _resolve(u: Unit, ab: Dictionary, c: Vector2i, id := "") -> void:
 			await _projectile(from, to, color, _projectile_style(id))
 		_:
 			await get_tree().create_timer(impact).timeout
-	_ability_vfx(u, id, c, color)
+	_ability_vfx(u, id, c)
 
 	var radius: int = ab.get("radius", 0)
 	var cells: Array[Vector2i] = [c]
@@ -1064,7 +1081,9 @@ func _refresh_all() -> void:
 	var commander: String = Catalog.ARCHETYPES[archetypes[team]]["name"] if archetypes[team] != "" else ""
 	var status := "%s%s to act  -  ready: %d vs %d" % [TEAM_NAMES[team], " (AI)" if ai_teams[team] else "",
 		_ready_units(0).size(), _ready_units(1).size()]
-	hud.update_turn(round_num, status, TEAM_COLORS[team], commander, mp[team], ap[team])
+	hud.update_turn(round_num, status, TEAM_COLORS[team], commander, mp[team], ap[team], _mp_cap[team], _ap_cap[team])
+	_update_end_button()
+	_update_roster()
 	for u in units:
 		u.set_state_look(u.activated, u == active_unit or (u == selected and u.team == team and not u.activated))
 		u.refresh()
@@ -1079,9 +1098,14 @@ func _unit_info(u: Unit) -> String:
 	if u.shield > 0:
 		s += "    Shield %d" % u.shield
 	if u.activated:
-		s += "\nAlready activated this round"
+		s += "\nDONE: already activated this round"
 	elif u.team == team:
-		s += "\nMove left %d    %s" % [u.move_left, "Ability used" if u.acted else "Ability ready"]
+		s += "\nSpeed left %d  (army Movement pool %d)    %s" % [u.move_left, mp[team],
+			"Ability used" if u.acted else "Ability ready"]
+		if u.statuses.has("rooted"):
+			s += "\nROOTED: can't move this activation"
+		elif u.move_left > 0 and mp[team] == 0:
+			s += "\nCan't move: the army's Movement pool is empty.\nUse 'Action -> Move' to trade Action Points for movement."
 	else:
 		s += "\nWaiting to activate"
 	for tr: String in u.data.get("traits", []):
@@ -1089,6 +1113,41 @@ func _unit_info(u: Unit) -> String:
 		if tr == "disengage" and u.cooldowns.has("disengage"):
 			s += " (recovering: %d)" % u.cooldowns["disengage"]
 	return s
+
+
+func _update_end_button() -> void:
+	if not _human_turn() or state == State.SETUP or state == State.GAME_OVER:
+		hud.set_end_button("%s is acting..." % TEAM_NAMES[team] if state != State.GAME_OVER else "Battle over", false, false)
+		return
+	if active_unit != null:
+		var spent := active_unit.acted and (active_unit.move_left == 0 or mp[team] == 0)
+		hud.set_end_button("End %s's activation" % active_unit.data["name"], true, spent or (active_unit.acted and reach.get("costs", {}).is_empty()))
+	elif selected and selected.team == team and not selected.activated:
+		hud.set_end_button("Hold %s (skip)" % selected.data["name"], true, false)
+	else:
+		hud.set_end_button("Select a unit", false, false)
+
+
+func _update_roster() -> void:
+	var sides := []
+	for t in 2:
+		var entries := []
+		for u in units:
+			if u.team != t:
+				continue
+			var st := "done" if u.activated else ("active" if u == active_unit else "ready")
+			entries.append({"name": u.data["name"], "hp": u.hp, "max_hp": u.max_hp, "state": st,
+				"index": units.find(u),
+				"clickable": _human_turn() and t == team and not u.activated and state != State.BUSY
+					and (active_unit == null or active_unit == u)})
+		sides.append({"title": "%s%s - %d ready" % [TEAM_NAMES[t], " (AI)" if ai_teams[t] else "", _ready_units(t).size()],
+			"color": TEAM_COLORS[t], "units": entries})
+	hud.update_roster(sides)
+
+
+func _on_roster_pressed(index: int) -> void:
+	if _human_turn() and index >= 0 and index < units.size() and (state == State.IDLE or state == State.TARGETING):
+		_try_select(units[index])
 
 
 func _ability_rows(u: Unit) -> Array:
@@ -1126,6 +1185,36 @@ func _describe_cell(c: Vector2i) -> String:
 	if u:
 		s += "\n%s %s  HP %d/%d  Armor %d" % [TEAM_NAMES[u.team], u.data["name"], u.hp, u.max_hp, _armor(u)]
 	return s
+
+
+## Preview the walk: glowing footsteps along the path and the cost floating over the destination.
+func _show_path(u: Unit, dest: Vector2i, cost: int) -> void:
+	var path := grid.path_to(reach, dest)
+	var prev := grid.cell_to_world(u.cell)
+	for i in path.size():
+		var p := grid.cell_to_world(path[i])
+		for k in [0.33, 0.66]:
+			var dot := MeshInstance3D.new()
+			var s := SphereMesh.new()
+			s.radius = 0.06
+			s.height = 0.12
+			dot.mesh = s
+			dot.material_override = Mats.overlay(Color(1.0, 0.95, 0.6, 0.9), true, true)
+			_aoe_layer.add_child(dot)
+			dot.position = prev.lerp(p, k) + Vector3(0, 0.08, 0)
+		prev = p
+	_make_marker(dest, Color(1.0, 0.95, 0.6, 0.55), _aoe_layer, true)
+	var l := Label3D.new()
+	l.text = "%d MP" % cost
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.render_priority = 6
+	l.font_size = 40
+	l.outline_size = 10
+	l.pixel_size = 0.005
+	l.modulate = Color(1.0, 0.95, 0.6)
+	_aoe_layer.add_child(l)
+	l.position = grid.cell_to_world(dest) + Vector3(0, 0.45, 0)
 
 
 func _make_marker(c: Vector2i, color: Color, parent: Node3D, on_top := false) -> MeshInstance3D:
@@ -1251,7 +1340,7 @@ func _projectile(from: Vector3, to: Vector3, color: Color, style := "orb") -> vo
 
 
 ## Impact and casting effects per ability.
-func _ability_vfx(u: Unit, id: String, c: Vector2i, color: Color) -> void:
+func _ability_vfx(u: Unit, id: String, c: Vector2i) -> void:
 	var at := grid.cell_to_world(c)
 	match id:
 		"fireball":

@@ -91,11 +91,11 @@ func _ready() -> void:
 
 
 func _configure_parts() -> void:
-	var show: Array = _cfg.get("show", [])
+	var shown: Array = _cfg.get("show", [])
 	for slot in _inst.find_children("*", "BoneAttachment3D", true, false):
 		for part in slot.get_children():
 			if part is MeshInstance3D:
-				part.visible = part.name in show
+				part.visible = part.name in shown
 	var skel: Skeleton3D = _inst.find_children("*", "Skeleton3D", true, false)[0]
 	for prop: Array in _cfg.get("props", []):
 		var slot := skel.get_node_or_null(String(prop[0]))

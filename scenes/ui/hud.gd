@@ -8,9 +8,18 @@ signal shift_points(to_movement: bool)
 signal archetype_chosen(id: String)
 signal mode_chosen(mode: String)
 signal restart_pressed
+signal roster_pressed(unit_index: int)
 
 var _turn_label: Label
-var _points_label: Label
+var _mp_pips: PipBar
+var _ap_pips: PipBar
+var _to_mp: Button
+var _to_ap: Button
+var _end_btn: Button
+var _end_pulse := false
+var _t := 0.0
+var _banner: Label
+var _roster: VBoxContainer
 var _unit_panel: PanelContainer
 var _unit_info: Label
 var _abilities: VBoxContainer
@@ -31,6 +40,8 @@ func _ready() -> void:
 	add_child(_bars_layer)
 	_bars_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_top_bar()
+	_build_banner()
+	_build_roster()
 	_build_unit_panel()
 	_build_log()
 	_build_hover()
@@ -40,10 +51,75 @@ func _ready() -> void:
 
 # --- Public API -----------------------------------------------------------
 
-func update_turn(round_num: int, status: String, color: Color, commander: String, mp: int, ap: int) -> void:
-	_turn_label.text = "Round %d  -  %s   [%s]" % [round_num, status, commander]
+func update_turn(round_num: int, status: String, color: Color, commander: String, mp: int, ap: int,
+		mp_cap := 0, ap_cap := 0) -> void:
+	_turn_label.text = "Round %d  -  %s\n%s" % [round_num, status, commander]
 	_turn_label.modulate = color.lightened(0.35)
-	_points_label.text = "Movement %d   |   Action %d" % [mp, ap]
+	_mp_pips.set_values(mp, mp_cap)
+	_ap_pips.set_values(ap, ap_cap)
+	_to_mp.disabled = ap <= 0
+	_to_ap.disabled = mp <= 0
+
+
+## The End button says what it will do: hold an untouched unit, or finish the current one.
+## pulse=true makes it throb when the active unit has nothing useful left to do.
+func set_end_button(label: String, enabled: bool, pulse: bool) -> void:
+	_end_btn.text = label
+	_end_btn.disabled = not enabled
+	_end_pulse = pulse and enabled
+	if not _end_pulse:
+		_end_btn.modulate = Color.WHITE
+
+
+func warn_movement() -> void:
+	_mp_pips.warn()
+
+
+## A short message across the top of the board ("Your move", "Round 3", "Crimson is acting").
+func show_banner(text: String, color: Color) -> void:
+	_banner.text = text
+	_banner.modulate = Color(color.lightened(0.3), 1.0)
+	var tw := _banner.create_tween()
+	tw.tween_interval(1.4)
+	tw.tween_property(_banner, "modulate:a", 0.0, 0.6)
+
+
+## entries: Array of {name, hp, max_hp, team_color, state ("ready"|"active"|"done"), clickable}
+func update_roster(teams: Array) -> void:
+	for c in _roster.get_children():
+		c.queue_free()
+	for side: Dictionary in teams:
+		var head := Label.new()
+		head.text = side["title"]
+		head.modulate = side["color"].lightened(0.3)
+		head.add_theme_font_size_override("font_size", 14)
+		_roster.add_child(head)
+		for e: Dictionary in side["units"]:
+			var b := Button.new()
+			b.focus_mode = Control.FOCUS_NONE
+			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			b.add_theme_font_size_override("font_size", 13)
+			var tag: String = {"ready": "READY", "active": "ACTIVE", "done": "done"}[e["state"]]
+			b.text = "%-9s %2d/%-2d  %s" % [e["name"], e["hp"], e["max_hp"], tag]
+			match e["state"]:
+				"active":
+					b.modulate = Color(1.0, 0.85, 0.35)
+				"done":
+					b.modulate = Color(1, 1, 1, 0.45)
+			# Rows you can't pick right now are display-only (not greyed out, which would read as "done").
+			if e["clickable"]:
+				var idx: int = e["index"]
+				b.pressed.connect(func(): roster_pressed.emit(idx))
+				b.tooltip_text = "Select this unit"
+			else:
+				b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_roster.add_child(b)
+
+
+func _process(delta: float) -> void:
+	_t += delta
+	if _end_pulse and _end_btn:
+		_end_btn.modulate = Color(1.0, 0.85, 0.4).lerp(Color.WHITE, 0.5 + 0.5 * sin(_t * 6.0))
 
 
 ## abilities: Array of {id, label, tooltip, enabled, active}. Empty info hides the panel.
@@ -140,21 +216,57 @@ func _build_top_bar() -> void:
 	row.add_child(_turn_label)
 	row.add_child(_spacer())
 
-	var to_mp := _button("< +1 Move", func(): shift_points.emit(true))
-	to_mp.tooltip_text = "Convert 1 Action Point into 1 Movement Point."
-	row.add_child(to_mp)
-	_points_label = Label.new()
-	_points_label.add_theme_font_size_override("font_size", 22)
-	row.add_child(_points_label)
-	var to_ap := _button("+1 Action >", func(): shift_points.emit(false))
-	to_ap.tooltip_text = "Convert 1 Movement Point into 1 Action Point."
-	row.add_child(to_ap)
+	_mp_pips = PipBar.new("MOVEMENT", Color(0.45, 0.8, 1.0))
+	_mp_pips.tooltip_text = "Movement Points left this round, shared by your whole army. Each tile costs 1 (forest/water 2, +1 per level climbed)."
+	row.add_child(_mp_pips)
+	var convert := VBoxContainer.new()
+	convert.add_theme_constant_override("separation", 2)
+	_to_mp = _button("Action -> Move", func(): shift_points.emit(true))
+	_to_mp.tooltip_text = "Trade 1 Action Point for 1 Movement Point."
+	_to_mp.add_theme_font_size_override("font_size", 12)
+	_to_ap = _button("Move -> Action", func(): shift_points.emit(false))
+	_to_ap.tooltip_text = "Trade 1 Movement Point for 1 Action Point."
+	_to_ap.add_theme_font_size_override("font_size", 12)
+	convert.add_child(_to_mp)
+	convert.add_child(_to_ap)
+	row.add_child(convert)
+	_ap_pips = PipBar.new("ACTION", Color(1.0, 0.75, 0.35))
+	_ap_pips.tooltip_text = "Action Points left this round, shared by your whole army. Abilities cost the AP shown on their buttons."
+	row.add_child(_ap_pips)
 
 	row.add_child(_spacer())
-	var end := _button("End Activation", func(): end_turn_pressed.emit())
-	end.tooltip_text = "Finish this unit's activation. With nothing done yet, the selected unit holds."
-	end.custom_minimum_size = Vector2(160, 40)
-	row.add_child(end)
+	_end_btn = _button("End Activation", func(): end_turn_pressed.emit())
+	_end_btn.tooltip_text = "Finish this unit's activation (Space). With nothing done yet, the selected unit holds for the round."
+	_end_btn.custom_minimum_size = Vector2(200, 44)
+	_end_btn.add_theme_font_size_override("font_size", 16)
+	row.add_child(_end_btn)
+
+
+func _build_banner() -> void:
+	_banner = Label.new()
+	_banner.add_theme_font_size_override("font_size", 34)
+	_banner.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_banner.add_theme_constant_override("outline_size", 10)
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_banner)
+	_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	_banner.offset_top = 92
+	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_banner.modulate.a = 0.0
+
+
+func _build_roster() -> void:
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	panel.offset_top = 100
+	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_roster = VBoxContainer.new()
+	_roster.add_theme_constant_override("separation", 1)
+	_roster.custom_minimum_size = Vector2(230, 0)
+	panel.add_child(_roster)
 
 
 func _spacer() -> Control:
@@ -200,7 +312,7 @@ func _build_log() -> void:
 func _build_hover() -> void:
 	_hover_panel = PanelContainer.new()
 	add_child(_hover_panel)
-	_hover_panel.position = Vector2(12, 64)
+	_hover_panel.position = Vector2(12, 100)
 	_hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hover = Label.new()
 	_hover.custom_minimum_size = Vector2(300, 0)

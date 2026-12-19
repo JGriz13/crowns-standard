@@ -167,6 +167,8 @@ const BOULDER_RADIUS := 0.4
 
 
 ## True unless a boulder stands between a and b.
+## High ground sees over boulders: an attacker standing higher than a boulder's ground ignores
+## it, unless the boulder is right next to the target (then the target is tucked in behind it).
 func has_los(a: Vector2i, b: Vector2i) -> bool:
 	var key := Vector4i(a.x, a.y, b.x, b.y)
 	if _los_cache.has(key):
@@ -179,6 +181,8 @@ func has_los(a: Vector2i, b: Vector2i) -> bool:
 			var c := Vector2i(x, z)
 			if c == a or c == b or terrain[c] != Terrain.ROCK:
 				continue
+			if height[a] > height[c] and dist(c, b) > 1:
+				continue  # seen over from high ground
 			if Geometry2D.get_closest_point_to_segment(Vector2(c), pa, pb).distance_to(Vector2(c)) < BOULDER_RADIUS:
 				clear = false
 				break
