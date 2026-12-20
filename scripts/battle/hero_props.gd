@@ -1,24 +1,8 @@
 class_name HeroProps
 extends RefCounted
-## Hats and weapons, modelled in code with MeshKit. (The Paladin's gear comes from Blender.)
+## Hats and weapons, modelled in code with MeshKit. (The Paladin's and Wizard's gear comes from Blender.)
 
 # --- Head pieces: arrays of [mesh, material key], placed in rest-pose coordinates -------------
-
-## A tall, crumpled wizard's hat.
-static func hat() -> Array:
-	var slump := func(p: Vector3, _v: float) -> Vector3:
-		var k := pow(maxf(0.0, (p.y - 1.8) / 0.42), 2.0)
-		return Vector3(p.x + k * 0.05, p.y - k * 0.07, p.z - k * 0.2 - 0.01)
-	var cone := MeshKit.lathe([Vector2(0.122, 1.765), Vector2(0.118, 1.82), Vector2(0.092, 1.92), Vector2(0.066, 2.02), Vector2(0.05, 2.1), Vector2(0.022, 2.18), Vector2(0.0, 2.24)], 24, 1.1,
-		func(a: float, v: float) -> float: return 0.006 * sin(v * 26.0 + a) * (1.0 - v) + 0.003 * sin(a * 5.0), slump)
-	var brim := MeshKit.sheet(36, 4, func(u: float, v: float) -> Vector3:
-		var a := u * TAU
-		var r := lerpf(0.335, 0.1, v)
-		var droop := (1.0 - v) * (0.035 * sin(a * 2.0 + 0.6) - 0.045 + 0.02 * sin(a * 3.0))
-		return Vector3(sin(a) * r, 1.79 + droop, cos(a) * r * 1.06 - 0.01))
-	var band := MeshKit.lathe([Vector2(0.121, 1.795), Vector2(0.126, 1.8), Vector2(0.122, 1.83), Vector2(0.115, 1.835)], 24, 1.1)
-	return [[cone, "felt"], [brim, "felt"], [band, "band"], [box(Vector3(0.035, 0.042, 0.012), Vector3(0, 1.815, 0.137)), "band"]]
-
 
 ## Branching antlers rising from a braided vine circlet.
 static func antlers() -> Array:
@@ -109,6 +93,20 @@ static func staff(color: Color, gnarled: bool) -> Node3D:
 	l.light_energy = 0.3
 	l.omni_range = 1.2
 	l.position = Vector3(0, 0.83, 0)
+	n.add_child(l)
+	return n
+
+
+## Finish a staff from Blender: make its crystal glow and cast a little light.
+static func lit_staff(n: Node3D, crystal: Node3D, color: Color, height: float) -> Node3D:
+	n.set_meta("upright", true)
+	(crystal.get_child(0) as MeshInstance3D).material_override = HeroKit.glow(color, 1.6)
+	n.add_child(crystal)
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = 0.3
+	l.omni_range = 1.2
+	l.position = Vector3(0, height, 0)
 	n.add_child(l)
 	return n
 

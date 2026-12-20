@@ -1,7 +1,8 @@
 """Builds the Paladin's gear. Run from the project folder:
   blender --background --python tools/blender/paladin.py            (full quality)
   blender --background --python tools/blender/paladin.py -- 512 4   (quick draft: texture size, samples)
-Writes assets/models/paladin/paladin.glb and its textures, plus an editable tools/blender/paladin.blend.
+Writes assets/models/paladin/paladin.glb and its textures.
+Full-quality runs also save a complete, reusable copy in the model library (see forge.py).
 """
 import sys, os, math, random
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,35 +18,6 @@ random.seed(7)
 forge.APART = ("tasset", "poleyn", "knee", "couter", "feather", "tab")
 
 body = Body(os.path.join(ROOT, "assets/models/heroes"), "Superhero_Male_FullBody", "Male_Ranger", ["Legs", "Arms", "Boots"])
-rad = math.radians
-
-
-# --- How parts follow the skeleton -----------------------------------------
-
-def legs(p):
-    l = clamp(0.5 + p.x / 0.26)
-    if p.y > 0.6:
-        k = smooth(0.98, 0.6, p.y)
-        return {"pelvis": 1 - k, "thigh_l": k * l, "thigh_r": k * (1 - l)}
-    c = smooth(0.6, 0.35, p.y) * 0.75
-    return {"thigh_l": l * (1 - c), "thigh_r": (1 - l) * (1 - c), "calf_l": l * c, "calf_r": (1 - l) * c}
-
-def chest(p):
-    k = smooth(1.05, 1.28, p.y)
-    return {"spine_03": k, "spine_01": 1 - k}
-
-def arm(p):
-    if p.x < 0.3:
-        k = smooth(0.16, 0.26, p.x)
-        return {"spine_03": 1 - k, "upperarm_l": k}
-    k = smooth(0.42, 0.5, p.x)
-    return {"upperarm_l": 1 - k, "lowerarm_l": k}
-
-HEAD = {"Head": 1.0}
-
-def around_y(a): return V((math.sin(rad(a)), 0, math.cos(rad(a))))     # 0 = front, 90 = left
-def around_x(a): return V((0, math.cos(rad(a)), math.sin(rad(a))))     # 0 = up (outer side of a lowered arm), 90 = front
-def from_axis(x=0.0, z=0.0): return lambda p: V((p.x - x, 0, p.z - z))
 
 
 # --- Torso -----------------------------------------------------------------
@@ -81,9 +53,6 @@ for i in range(-3, 4):
     rivet("plack_rivet", c + d * min(body.inside(c, d) + 0.036 + 0.014 * bell(a, 13), 0.2 / max(abs(d.x), 0.25)), d, 0.0075, weights=chest)
 
 # The crown of the realm, raised on the breastplate.
-def crown(w, h):
-    pts = [(-0.5, 0), (0.5, 0), (0.5, 0.2), (0.62, 0.78), (0.28, 0.42), (0, 1.0), (-0.28, 0.42), (-0.62, 0.78), (-0.5, 0.2)]
-    return [(x * w, y * h) for x, y in pts]
 def on_breast(x, y, h):
     best = min((p for r in breast for p in r if p.z > 0), key=lambda p: (p.x - x) ** 2 + (p.y - y) ** 2)
     near = sorted((p for r in breast for p in r if p.z > 0), key=lambda p: (p.x - x) ** 2 + (p.y - y) ** 2)[:4]
@@ -496,5 +465,8 @@ for y in (-0.08, 0.08):
 
 OUT = os.path.join(ROOT, "assets/models/paladin")
 os.makedirs(OUT, exist_ok=True)
-finish(body, os.path.join(OUT, "paladin"), SIZE, SAMPLES, blend=os.path.join(HERE, "paladin.blend"),
-       scale={"shield": 1.35, "crown": 1.35, "visor": 1.5, "skull": 1.3, "brow": 1.5, "circlet": 1.5, "nape": 1.2, "pauldron": 1.25, "breast": 1.25, "crest": 0.6, "mail": 0.8, "void": 0.2, "fauld": 0.8, "cape": 0.8})
+made = finish(body, os.path.join(OUT, "paladin"), SIZE, SAMPLES, scale={"shield": 1.35, "crown": 1.35, "visor": 1.5, "skull": 1.3, "brow": 1.5, "circlet": 1.5, "nape": 1.2, "pauldron": 1.25, "breast": 1.25, "crest": 0.6, "mail": 0.8, "void": 0.2, "fauld": 0.8, "cape": 0.8})
+if SIZE >= 2048:
+    shelve(body, "Paladin", os.path.join(OUT, "paladin"), made, [("Male_Ranger", ["Arms", "Boots"], "T_Ranger_2_BaseColor")],
+           {"sword": "r", "shield": "shield"}, (0.051, 0.171, 0.890), os.path.join(ROOT, "assets/models/heroes"),
+           base="Gloves, boots and skeleton by Quaternius.")

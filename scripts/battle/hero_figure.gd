@@ -151,14 +151,6 @@ func forged(name: String) -> Dictionary:
 
 # --- Armour ---------------------------------------------------------------
 
-## A piece of the body's own surface, pushed outward and given a raised edge.
-func plate(key: String, face: Material, edge: Material, inflate: float, planes: Array, rim := 0.011) -> void:
-	var b := _body()
-	var typed: Array[Plane] = []
-	typed.assign(planes)
-	_add(_piece(key, func() -> Mesh: return MeshKit.cut(b["mesh"], typed, inflate, rim)), [face, edge], b["skin"])
-
-
 func _all_on(bone: String) -> Callable:
 	return func(_p: Vector3, _u: float, _v: float) -> Dictionary: return {bone: 1.0}
 
@@ -189,21 +181,6 @@ func skirt(key: String, mat: Material, top: float, bottom: float, r_top: float, 
 			return Vector3(sin(a) * r, lerpf(top, bottom, v), cos(a) * r * lerpf(0.82, 0.95, v) - 0.015), _skin, _leg_weights)), [mat])
 
 
-## A hanging strip of cloth, such as a tabard, from top to bottom (front if z > 0).
-func panel(key: String, color: Color, top: Vector3, bottom: Vector3, w_top: float, w_bottom: float, emblem: bool) -> void:
-	var front := signf(top.z)
-	_add(_piece(key, func() -> Mesh:
-		return MeshKit.sheet(8, 20, func(u: float, v: float) -> Vector3:
-			var x := (u - 0.5) * 2.0 * lerpf(w_top, w_bottom, v)
-			var p := top.lerp(bottom, v)
-			return Vector3(x, p.y, p.z + front * (0.02 * sin(v * PI * 1.1) - x * x * 1.6) + 0.006 * sin(u * 14.0) * v), _skin,
-			func(p: Vector3, _u: float, _v: float) -> Dictionary:
-				if p.y > 1.02:
-					var k := clampf((p.y - 1.02) / 0.25, 0, 1)
-					return {"spine_03": k, "spine_01": 1.0 - k}
-				return _leg_weights(p, 0.0, 0.0))), [HeroKit.cloth(color, HeroKit.TRIM, 0.06, emblem, 0.02)])
-
-
 ## A cape from the shoulders down to height `hem`.
 func cape(color: Color, hem: float, half_width: float) -> void:
 	var top := 1.47 if sex == "Male" else 1.4
@@ -220,41 +197,6 @@ func cape(color: Color, hem: float, half_width: float) -> void:
 				var side := clampf(0.5 + p.x / 0.4, 0, 1)
 				return {"spine_03": 1.0 - k, "pelvis": k * (1.0 - leg), "thigh_l": k * leg * side, "thigh_r": k * leg * (1.0 - side)})),
 		[HeroKit.cloth(color, color.lightened(0.45), 0.035, false, 0.07)])
-
-
-## A short shoulder cape that hides the join between robe and cloak.
-func mantle(color: Color) -> void:
-	_add(_piece("mantle", func() -> Mesh:
-		return MeshKit.sheet(48, 8, func(u: float, v: float) -> Vector3:
-			var a := u * TAU
-			var r := lerpf(0.085, 0.255, pow(v, 0.75)) + 0.006 * sin(a * 12.0) * v
-			return Vector3(sin(a) * r * 1.02, lerpf(1.545, 1.37, v * v), cos(a) * r * 0.82 - 0.02), _skin,
-			func(p: Vector3, _u: float, v: float) -> Dictionary:
-				var arm := clampf((absf(p.x) - 0.12) / 0.2, 0, 1) * 0.55 * v
-				return {"spine_03": 1.0 - arm, "upperarm_l" if p.x > 0 else "upperarm_r": arm})), [HeroKit.cloth(color, HeroKit.TRIM, 0.09, false, 0.0, true)])
-
-
-## Wide bell sleeves on the forearms.
-func sleeves(mat: Material) -> void:
-	for s: float in [1.0, -1.0]:
-		var tag := "l" if s > 0 else "r"
-		_add(_piece("sleeve_" + tag, func() -> Mesh:
-			return MeshKit.sheet(20, 10, func(u: float, v: float) -> Vector3:
-				var a := u * TAU
-				var r := lerpf(0.058, 0.1, v * v)
-				return Vector3(s * lerpf(0.36, 0.72, v), 1.425 + cos(a) * r - v * v * 0.03, -0.035 + sin(a) * r * (1.0 + 0.7 * v * v) - v * v * 0.04), _skin,
-				func(_p: Vector3, _u: float, v: float) -> Dictionary:
-					var k := smoothstep(0.05, 0.3, v)
-					return {"upperarm_" + tag: 1.0 - k, "lowerarm_" + tag: k})), [mat])
-
-
-func beard(color: Color) -> void:
-	_add(_piece("longbeard", func() -> Mesh:
-		return MeshKit.sheet(14, 12, func(u: float, v: float) -> Vector3:
-			var s := (u - 0.5) * 2.0
-			var w := 0.062 * (1.0 - pow(v, 2.2)) + 0.004
-			return Vector3(s * w + 0.006 * sin(v * 12.0), 1.64 - v * 0.27, 0.085 + 0.05 * (1.0 - s * s) * (1.0 - v * 0.4) + 0.035 * v + 0.004 * sin(s * 22.0)), _skin,
-			func(_p: Vector3, _u: float, v: float) -> Dictionary: return {"Head": 1.0 - v * 0.6, "spine_03": v * 0.6})), [HeroKit.matte(color, 0.9, 1.6, 14.0)])
 
 
 ## A scarf over the nose and mouth.

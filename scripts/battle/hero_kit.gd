@@ -142,23 +142,11 @@ static func _paladin(h: HeroFigure) -> void:
 
 
 static func _wizard(h: HeroFigure) -> void:
-	var robe := Color(0.24, 0.17, 0.42)
-	var gold := metal(GOLD)
-	h.base("Male_Peasant", "T_Peasant_BaseColor", ["Feet", "Legs"])
-	h.head("Light", ["Hair_Beard"], Color(0.88, 0.88, 0.92))
+	h.base("Male_Peasant", "T_Peasant_BaseColor", ["Feet"])
+	h.head("Light", [])
 	h.hands("Light")
-	h.plate("robe_top", cloth(robe, TRIM, 0.0, false, 0.0), gold, 0.03, [Plane(Vector3.UP, 1.0), Plane(Vector3.DOWN, -1.5),
-		Plane(Vector3.LEFT, -0.42), Plane(Vector3.RIGHT, -0.42)], 0.012)
-	h.skirt("robe", cloth(robe, TRIM, 0.035, false, 0.015, true), 1.08, 0.05, 0.175, 0.34, 0.02, 9)
-	h.sleeves(cloth(robe, TRIM, 0.07, false, 0.02, true))
-	h.panel("stole", h.team, Vector3(0, 1.4, 0.175), Vector3(0, 0.34, 0.325), 0.09, 0.12, true)
-	h.ring("sash", Vector3(0, 1.07, -0.005), 0.19, 0.028, matte(Color(0.45, 0.28, 0.14), 0.6), "spine_01", 0.8)
-	h.cape(h.team, 0.12, 0.24)
-	h.mantle(h.team)
-	h.beard(Color(0.86, 0.86, 0.9))
-	h.head_piece(once("hat", HeroProps.hat), {"felt": cloth(robe, TRIM, 0.05, false, 0.0, true), "band": gold})
-	h.hold(HeroProps.staff(Color(0.65, 0.4, 1.0), false), "r")
-	h.hip(PROPS + "Book_7.gltf", Vector3(0.2, 0.98, 0.04), Vector3(0.1, 0.3, 1.5), 0.75)
+	var gear := h.forged("wizard")
+	h.hold(HeroProps.lit_staff(gear["staff"], gear["crystal"], Color(0.65, 0.4, 1.0), 0.75), "r")
 
 
 static func _rogue(h: HeroFigure) -> void:

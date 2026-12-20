@@ -9,9 +9,12 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 V = Vector
+rad = math.radians
 PARTS = []          # [object, group, mirrored]
 APART = ()          # names of parts baked away from the rest, so plates that slide over others keep no smudge
-KINDS = ["steel", "gold", "enamel", "leather", "dark", "mail", "cloth", "thread", "hair", "gem", "wood", "gilt"]
+KINDS = ["steel", "gold", "enamel", "leather", "dark", "mail", "cloth", "thread", "hair", "gem", "wood", "gilt",
+         "robe", "starry", "lining", "white", "paper", "potion_r", "potion_g", "glass"]
+CLOTH = {"cloth", "robe", "starry", "lining", "thread", "paper"}
 
 
 def to_b(p): return V((p[0], -p[2], p[1]))
@@ -280,6 +283,79 @@ def fitted(name, centre, direction, a0, a1, na, nv, off, fit, kind, closed=False
     return pts
 
 
+def box(name, at, size, kind, turn=None, bevel=0.004, **kw):
+    """A block; turn is a Matrix in game coordinates."""
+    h = V(size) / 2
+    vs = [V((x * h.x, y * h.y, z * h.z)) for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+    vs = [V(at) + (turn @ v if turn else v) for v in vs]
+    return part(name, vs, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)], kind, bevel=bevel, segs=2, **kw)
+
+
+class Draped:
+    """The parts made so far, seen from outside: where things laid on top should rest."""
+    def __init__(self, skip=()):
+        vs, fs = [], []
+        for ob, _, _ in PARTS:
+            if ob.name.startswith(tuple(skip) or ("\0",)):
+                continue
+            n = len(vs)
+            vs += [v.co.copy() for v in ob.data.vertices]
+            fs += [tuple(i + n for i in p.vertices) for p in ob.data.polygons]
+        self.tree = BVHTree.FromPolygons(vs, fs)
+
+    def hit(self, origin, d, miss=None):
+        h = self.tree.ray_cast(to_b(origin), to_b(d).normalized(), 3.0)
+        return to_g(h[0]) if h[0] else miss
+
+    def front(self, x, y, side=1):
+        p = self.hit(V((x, y, side * 1.5)), V((0, 0, -side)))
+        return p.z if p else 0.1 * side
+
+    def around(self, y, a):
+        d = V((math.sin(math.radians(a)), 0, math.cos(math.radians(a))))
+        p = self.hit(V((0, y, 0)) + d * 1.5, -d)
+        return p if p else V((0, y, 0)) + d * 0.2
+
+
+def pleat(x):
+    """Cloth folds: broad rounded ridges with tight valleys between them, 0..1."""
+    return 1 - abs(math.sin(x)) ** 0.75
+
+
+# --- How parts follow the skeleton -----------------------------------------
+
+def legs(p):
+    l = clamp(0.5 + p.x / 0.26)
+    if p.y > 0.6:
+        k = smooth(0.98, 0.6, p.y)
+        return {"pelvis": 1 - k, "thigh_l": k * l, "thigh_r": k * (1 - l)}
+    c = smooth(0.6, 0.35, p.y) * 0.75
+    return {"thigh_l": l * (1 - c), "thigh_r": (1 - l) * (1 - c), "calf_l": l * c, "calf_r": (1 - l) * c}
+
+def chest(p):
+    k = smooth(1.05, 1.28, p.y)
+    return {"spine_03": k, "spine_01": 1 - k}
+
+def arm(p):
+    if p.x < 0.3:
+        k = smooth(0.16, 0.26, p.x)
+        return {"spine_03": 1 - k, "upperarm_l": k}
+    k = smooth(0.42, 0.5, p.x)
+    return {"upperarm_l": 1 - k, "lowerarm_l": k}
+
+HEAD = {"Head": 1.0}
+
+def around_y(a): return V((math.sin(rad(a)), 0, math.cos(rad(a))))     # 0 = front, 90 = left
+def around_x(a): return V((0, math.cos(rad(a)), math.sin(rad(a))))     # 0 = up (outer side of a lowered arm), 90 = front
+def from_axis(x=0.0, z=0.0): return lambda p: V((p.x - x, 0, p.z - z))
+
+
+# The crown of the realm, as an outline.
+def crown(w, h):
+    pts = [(-0.5, 0), (0.5, 0), (0.5, 0.2), (0.62, 0.78), (0.28, 0.42), (0, 1.0), (-0.28, 0.42), (-0.62, 0.78), (-0.5, 0.2)]
+    return [(x * w, y * h) for x, y in pts]
+
+
 # --- Surfaces (procedural, then baked) -------------------------------------
 
 class Nodes:
@@ -392,12 +468,26 @@ def build_material(kind):
         rough = N.ramp(ring, 0, 1, 0.7, 0.36)
         metal = N.ramp(ring, 0, 0.4, 0.2, 1.0)
         bump, depth = ring, 0.004
-    elif kind == "cloth":
+    elif kind in ("cloth", "robe", "starry", "lining"):
+        lo, hi, dark, worn = {
+            "cloth": ((0.34, 0.34, 0.34), (0.46, 0.46, 0.46), (0.13, 0.13, 0.13), (0.7, 0.7, 0.7)),       # tinted by team
+            "robe": ((0.022, 0.010, 0.080), (0.045, 0.022, 0.140), (0.006, 0.003, 0.022), (0.13, 0.08, 0.30)),
+            "starry": ((0.022, 0.010, 0.080), (0.045, 0.022, 0.140), (0.006, 0.003, 0.022), (0.13, 0.08, 0.30)),
+            "lining": ((0.30, 0.25, 0.17), (0.46, 0.39, 0.28), (0.09, 0.07, 0.045), (0.6, 0.53, 0.4))}[kind]
         weave = N.m("ADD", N.m("SINE", N.m("MULTIPLY", Z, 1500.0)), N.m("SINE", N.m("MULTIPLY", X, 1500.0)))
-        c = N.mix(big, (0.34, 0.34, 0.34), (0.46, 0.46, 0.46))
-        c = N.mix(N.ramp(ao, 0.9, 0.3), c, (0.13, 0.13, 0.13))
-        c = N.mix(N.m("MULTIPLY", edge, 0.5), c, (0.7, 0.7, 0.7))
-        rough, mask = 0.88, 1.0
+        c = N.mix(big, lo, hi)
+        c = N.mix(N.ramp(ao, 0.9, 0.3), c, dark)
+        c = N.mix(N.m("MULTIPLY", edge, 0.5), c, worn)
+        rough, mask = 0.88, 1.0 if kind == "cloth" else 0.0
+        if kind == "starry":      # four-pointed stars embroidered around the body
+            turn = N.m("MULTIPLY", N.m("ARCTAN2", X, Y), 0.30)
+            flat = N.n("CombineXYZ", {0: turn, 1: Z, 2: 0.0})
+            star = N.t.nodes.new("ShaderNodeTexVoronoi")
+            star.voronoi_dimensions = "2D"; star.distance = "MINKOWSKI"
+            N.set(star.inputs["Vector"], flat); N.set(star.inputs["Scale"], 10.0); N.set(star.inputs["Exponent"], 0.5); N.set(star.inputs["Randomness"], 0.75)
+            k = N.ramp(star.outputs[0], 0.30, 0.24)
+            c = N.mix(k, c, (0.85, 0.60, 0.25))
+            rough, metal = N.ramp(k, 0, 1, 0.88, 0.42), N.m("MULTIPLY", k, 0.6)
         bump, depth = N.m("ADD", N.m("MULTIPLY", weave, 0.25), fine), 0.0005
     elif kind == "thread":
         stitch = N.m("SINE", N.m("MULTIPLY", N.m("ADD", N.m("ADD", X, Y), Z), 520.0))
@@ -408,6 +498,19 @@ def build_material(kind):
         c = N.mix(big, (0.30, 0.30, 0.30), (0.62, 0.62, 0.62))
         c = N.mix(N.ramp(ao, 0.8, 0.2), c, (0.07, 0.07, 0.07))
         rough, mask = 0.6, 1.0
+    elif kind == "white":     # old man's hair
+        c = N.mix(big, (0.50, 0.50, 0.52), (0.78, 0.78, 0.80))
+        c = N.mix(N.ramp(ao, 0.75, 0.15), c, (0.20, 0.19, 0.20))
+        rough = 0.65
+    elif kind == "paper":
+        lines = N.ramp(N.m("SINE", N.m("MULTIPLY", N.m("ADD", N.m("ADD", X, Y), Z), 1800.0)), -1, 1)
+        c = N.mix(lines, (0.38, 0.30, 0.18), (0.68, 0.58, 0.40))
+        c = N.mix(grime, c, (0.12, 0.08, 0.04))
+        rough = 0.85
+        bump = lines
+    elif kind in ("potion_r", "potion_g", "glass"):
+        c = {"potion_r": (0.75, 0.03, 0.05), "potion_g": (0.08, 0.65, 0.16), "glass": (0.45, 0.55, 0.58)}[kind]
+        rough = 0.08
     else:  # gem
         c = (0.75, 0.75, 0.75)
         rough, mask, metal = 0.06, 1.0, 0.1
@@ -506,7 +609,7 @@ def overlap(me, n=768):
     return 100.0 * (count > 1).sum() / max(1, (count > 0).sum())
 
 
-def finish(body, out, size=2048, samples=32, scale=None, blend=None):
+def finish(body, out, size=2048, samples=32, scale=None):
     """Unwrap everything into one atlas, bake, mirror, join by group and export out.glb."""
     scale = scale or {}
     scene = bpy.context.scene.collection
@@ -517,7 +620,7 @@ def finish(body, out, size=2048, samples=32, scale=None, blend=None):
         i = sets.index((group, mirror))
         n = len(ob.data.polygons)
         k = next((s for n_, s in scale.items() if ob.name.startswith(n_)), 1.0)
-        ob.data.attributes.new("texel", "FLOAT", "FACE").data.foreach_set("value", [k * (0.3 if f.material_index >= ob["kinds"] and not ob.name.startswith(("cape", "tabard")) else 1.0) for f in ob.data.polygons])
+        ob.data.attributes.new("texel", "FLOAT", "FACE").data.foreach_set("value", [k * (0.3 if f.material_index >= ob["kinds"] and not ob.data.materials[0].name in CLOTH else 1.0) for f in ob.data.polygons])
         ob.data.attributes.new("set", "INT", "FACE").data.foreach_set("value", [i] * n)
         if spread[i]:
             for v in ob.data.vertices:
@@ -591,5 +694,164 @@ def finish(body, out, size=2048, samples=32, scale=None, blend=None):
         o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=out + ".glb", export_format="GLB", use_selection=True, export_animations=False,
                               export_materials="NONE", export_vertex_color="ACTIVE", export_all_vertex_colors=True, export_yup=True)
-    if blend:
-        bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True)
+    return {o.name: o for o in keep[1:]}
+
+
+# --- The model library: complete characters, ready for any project -----------
+
+LIBRARY = os.environ.get("MODEL_LIBRARY", r"D:\Claude Projects\Model Library")
+
+README = """{name}
+{line}
+{name}.glb              Whole character, rigged, in a T-pose, holding its gear. Drag into Godot, Unity, Unreal or Blender.
+{name}.blend            The same, editable in Blender. Change the team colour in the "Team colour" node of the Gear material.
+Items/                  Each held item on its own, grip at the origin.
+Textures/               {slug}_color  base colour; team-coloured areas are grey
+                        {slug}_mask   white where the team colour goes: final = color * team * 1.9
+                        {slug}_orm    red = ambient occlusion, green = roughness, blue = metallic
+                        {slug}_normal tangent-space normals, OpenGL style (+Y)
+                        {slug}_{tint}   colour map with the team colour already applied (used in the .glb)
+
+The skeleton is the Universal Base Character rig, so every clip in ../Animations plays on it.
+Size: about 1.8 m tall, one unit = one metre, facing +Z in glTF.
+
+Gear made for Crown's Standard. {base}
+Quaternius' work is CC0 (public domain): free for any use, credit appreciated. quaternius.com
+"""
+
+
+def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(0.85, 0.85, 0.9), base=""):
+    """Assemble the finished character and save it, textures and all, in the library.
+    worn: [(outfit, [parts], texture or None)]. hold: {group: "r" | "l" | "shield"}; others stay put.
+    face: keep the base character's own head and hands."""
+    import numpy as np, shutil
+    slug = os.path.basename(out)
+    home = os.path.join(LIBRARY, name)
+    for d in ("Items", "Textures"):
+        os.makedirs(os.path.join(home, d), exist_ok=True)
+    tint_name = "team_example"
+    for m in ("color", "orm", "mask", "normal"):
+        shutil.copy2("%s_%s.png" % (out, m), os.path.join(home, "Textures"))
+    load = lambda m, cs: (lambda i: (setattr(i.colorspace_settings, "name", cs), i)[1])(bpy.data.images.load(os.path.join(home, "Textures", "%s_%s.png" % (slug, m))))
+    col, orm, mask, nor = load("color", "sRGB"), load("orm", "Non-Color"), load("mask", "Non-Color"), load("normal", "Non-Color")
+    # Colour map with the team colour worked in. Pixels come as stored (sRGB), so convert around the multiply.
+    n = col.size[0] * col.size[1] * 4
+    a, k = np.empty(n, np.float32), np.empty(n, np.float32)
+    col.pixels.foreach_get(a); mask.pixels.foreach_get(k)
+    a, k = a.reshape(-1, 4), k.reshape(-1, 4)[:, :1]
+    lin = np.where(a[:, :3] <= 0.04045, a[:, :3] / 12.92, ((a[:, :3] + 0.055) / 1.055) ** 2.4)
+    lin = lin * (1 - k) + np.clip(lin * np.array(team, np.float32) * 1.9, 0, 1) * k
+    a[:, :3] = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
+    tinted = bpy.data.images.new(tint_name, col.size[0], col.size[1], alpha=False)
+    tinted.pixels.foreach_set(a.ravel())
+    tinted.filepath_raw = os.path.join(home, "Textures", "%s_%s.png" % (slug, tint_name)); tinted.file_format = "PNG"; tinted.save()
+
+    def surface_material(title, live):
+        m = bpy.data.materials.new(title); m.use_nodes = True
+        t = m.node_tree; L = t.links.new
+        bs = next(x for x in t.nodes if x.type == "BSDF_PRINCIPLED")
+        img = lambda i: (lambda x: (setattr(x, "image", i), x)[1])(t.nodes.new("ShaderNodeTexImage"))
+        if live:          # team colour can be changed
+            rgb = t.nodes.new("ShaderNodeRGB"); rgb.label = rgb.name = "Team colour"; rgb.outputs[0].default_value = tuple(team) + (1,)
+            up = t.nodes.new("ShaderNodeVectorMath"); up.operation = "SCALE"; up.inputs["Scale"].default_value = 1.9; L(rgb.outputs[0], up.inputs[0])
+            mul = t.nodes.new("ShaderNodeMix"); mul.data_type = "RGBA"; mul.blend_type = "MULTIPLY"
+            L(img(mask).outputs[0], mul.inputs[0]); L(img(col).outputs[0], mul.inputs[6]); L(up.outputs[0], mul.inputs[7])
+            L(mul.outputs[2], bs.inputs["Base Color"])
+        else:
+            L(img(tinted).outputs[0], bs.inputs["Base Color"])
+        sep = t.nodes.new("ShaderNodeSeparateColor"); L(img(orm).outputs[0], sep.inputs[0])
+        L(sep.outputs[1], bs.inputs["Roughness"]); L(sep.outputs[2], bs.inputs["Metallic"])
+        nm = t.nodes.new("ShaderNodeNormalMap"); L(img(nor).outputs[0], nm.inputs["Color"]); L(nm.outputs[0], bs.inputs["Normal"])
+        return m
+    gear, live = surface_material("Gear", False), surface_material("Gear (team colour)", True)
+    glow = bpy.data.materials.new("Glow"); glow.use_nodes = True
+    g = next(x for x in glow.node_tree.nodes if x.type == "BSDF_PRINCIPLED")
+    g.inputs["Base Color"].default_value = g.inputs["Emission Color"].default_value = (0.38, 0.13, 1.0, 1)
+    g.inputs["Emission Strength"].default_value = 3.0
+
+    # Everything not part of the result goes: the raw joined mesh, leftovers from the body file.
+    for o in list(bpy.data.objects):
+        if o is not body.arm and o not in made.values():
+            bpy.data.objects.remove(o, do_unlink=True)
+    everything = [body.arm]
+    tip = lambda b: to_g(body.arm.data.bones[b].head_local)
+    for group, o in made.items():
+        o.data.materials.clear()
+        o.data.materials.append(glow if group == "crystal" else gear)
+        everything.append(o)
+        if group == "body":
+            o.name = "Gear"
+            continue
+        select([o])
+        bpy.ops.export_scene.gltf(filepath=os.path.join(home, "Items", "%s.glb" % group.capitalize()), export_format="GLB", use_selection=True, export_animations=False, export_yup=True, export_image_format="JPEG", export_jpeg_quality=92)
+        how = hold.get(group)
+        if how == "shield":
+            e, w = tip("lowerarm_l"), tip("hand_l")
+            at, bone = e.lerp(w, 0.6) + V((0, 0.06, 0.02)), "lowerarm_l"
+            ax = (V((-1, 0, 0)), V((0, 0, 1)), V((0, 1, 0)))
+        else:
+            bone = "hand_" + how
+            at = sum((tip(b + how) for b in ("index_01_", "middle_01_", "ring_01_", "pinky_01_")), V()) / 4 - V((0, 0.032, 0))
+            out_ = V((1.0 if how == "l" else -1.0, 0, 0)); up_ = V((0, 0, 1))
+            ax = (out_, up_, out_.cross(up_))
+        for v in o.data.vertices:
+            q = to_g(v.co)
+            v.co = to_b(at + ax[0] * q.x + ax[1] * q.y + ax[2] * q.z)
+        o.name = group.capitalize()
+        o.vertex_groups.clear()
+        o.vertex_groups.new(name=bone).add(range(len(o.data.vertices)), 1.0, "REPLACE")
+        o.parent = body.arm
+        o.modifiers.new("arm", "ARMATURE").object = body.arm
+
+    def take(file, test, texture=None):
+        old = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=os.path.join(hero_dir, file + ".gltf"))
+        for o in [x for x in bpy.data.objects if x not in old]:
+            if o.type == "MESH" and test(o.name.split(".")[0]):
+                o.parent = body.arm
+                for m in o.modifiers:
+                    if m.type == "ARMATURE":
+                        m.object = body.arm
+                if texture:
+                    m = o.data.materials[0] = o.data.materials[0].copy()
+                    for x in m.node_tree.nodes:
+                        if x.type == "TEX_IMAGE" and "BaseColor" in x.image.name:
+                            x.image = bpy.data.images.load(os.path.join(hero_dir, texture + ".png"))
+                everything.append(o)
+                yield o
+        for o in [x for x in bpy.data.objects if x not in old and x not in everything]:
+            bpy.data.objects.remove(o, do_unlink=True)
+    for outfit, parts, texture in worn:
+        list(take(outfit, lambda n, parts=parts: any(n.endswith("_" + p) for p in parts), texture))
+    if face:
+        for o in list(take("Superhero_Male_FullBody", lambda n: n != "Icosphere")):
+            if o.name.lower().startswith("superhero"):
+                o.name = "Head and hands"
+                bm = bmesh.new(); bm.from_mesh(o.data)
+                bmesh.ops.delete(bm, geom=[v for v in bm.verts if not (v.co.z > 1.47 and abs(v.co.x) < 0.13) and abs(v.co.x) < 0.58], context="VERTS")
+                bm.to_mesh(o.data); bm.free()
+                for x in o.data.materials[0].node_tree.nodes:
+                    if x.type == "TEX_IMAGE" and x.image.colorspace_settings.name == "sRGB":
+                        x.image = bpy.data.images.load(os.path.join(hero_dir, "T_Superhero_Male_Light.png"))
+            elif o.name.startswith("Eyebrows"):
+                bpy.data.objects.remove(o, do_unlink=True); everything.remove(o) if o in everything else None
+    everything = [o for o in bpy.data.objects if o.type in ("MESH", "ARMATURE")]
+    select(everything)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(home, name + ".glb"), export_format="GLB", use_selection=True, export_animations=False, export_yup=True, export_image_format="JPEG", export_jpeg_quality=92)
+    for o in made.values():
+        if o.data.materials[0] == gear:
+            o.data.materials[0] = live
+    for i in list(bpy.data.images):
+        if i.users == 0:
+            bpy.data.images.remove(i)
+    for m in [x for x in bpy.data.materials if x.name in KINDS]:
+        bpy.data.materials.remove(m)
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(home, name + ".blend"), compress=True)
+    open(os.path.join(home, "README.txt"), "w").write(README.format(name=name, line="=" * len(name), slug=slug, tint=tint_name, base=base))
+    anim = os.path.join(LIBRARY, "Animations")
+    if not os.path.exists(anim):
+        os.makedirs(anim)
+        for f in ("UAL1_Standard.glb", "UAL2_Standard.glb", "LICENSE.txt"):
+            shutil.copy2(os.path.join(hero_dir, f), anim)
+    print("shelved in", home)
