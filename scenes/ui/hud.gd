@@ -15,6 +15,9 @@ var _mp_pips: PipBar
 var _ap_pips: PipBar
 var _points_owner: Label
 var _end_btn: Button
+var _end_note: Label
+var _end_style: StyleBoxFlat
+var _end_color := Color.WHITE
 var _end_pulse := false
 var _t := 0.0
 var _banner: Label
@@ -45,6 +48,7 @@ func _ready() -> void:
 	_build_log()
 	_build_hover()
 	_build_help()
+	_build_end_turn()
 	_build_overlay()
 
 
@@ -56,8 +60,10 @@ func update_turn(round_num: int, status: String, color: Color, commander: String
 
 
 ## Show the selected unit's own points. Every unit has its own, refilled each round.
-func update_points(unit_name: String, mp: int, mp_cap: int, ap: int, ap_cap: int) -> void:
+## stride: tiles walked per Movement point (the Rogue's is 2).
+func update_points(unit_name: String, mp: int, mp_cap: int, ap: int, ap_cap: int, stride := 1) -> void:
 	_points_owner.text = "%s's points" % unit_name
+	_mp_pips.title = "MOVEMENT  (1 point = %d tiles)" % stride if stride > 1 else "MOVEMENT"
 	_mp_pips.set_values(mp, mp_cap)
 	_ap_pips.set_values(ap, ap_cap)
 
@@ -68,14 +74,15 @@ func clear_points() -> void:
 	_ap_pips.set_values(0, 0)
 
 
-## The End button says what it will do: hold an untouched unit, or finish the current one.
-## pulse=true makes it throb when the active unit has nothing useful left to do.
-func set_end_button(label: String, enabled: bool, pulse: bool) -> void:
+## The End Turn button. note says what pressing it will do (or why it can't be pressed); color is
+## the side whose turn it is. pulse=true makes it glow when the unit has nothing useful left to do.
+func set_end_button(label: String, note: String, enabled: bool, pulse: bool, color := Color(0.85, 0.7, 0.35)) -> void:
 	_end_btn.text = label
+	_end_note.text = note
 	_end_btn.disabled = not enabled
+	_end_color = color
 	_end_pulse = pulse and enabled
-	if not _end_pulse:
-		_end_btn.modulate = Color.WHITE
+	_paint_end(0.0)
 
 
 func warn_movement() -> void:
@@ -126,7 +133,15 @@ func update_roster(teams: Array) -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	if _end_pulse and _end_btn:
-		_end_btn.modulate = Color(1.0, 0.85, 0.4).lerp(Color.WHITE, 0.5 + 0.5 * sin(_t * 6.0))
+		_paint_end(0.5 + 0.5 * sin(_t * 5.0))
+
+
+## Colour the End Turn button: the side's colour when it can be pressed, glowing gold when it should be.
+func _paint_end(glow: float) -> void:
+	var c := _end_color.darkened(0.25) if not _end_btn.disabled else Color(0.22, 0.23, 0.26)
+	_end_style.bg_color = c.lerp(Color(0.95, 0.72, 0.25), glow * 0.75)
+	_end_style.border_color = Color(1, 0.92, 0.65, 0.9) if not _end_btn.disabled else Color(1, 1, 1, 0.15)
+	_end_btn.add_theme_color_override("font_color", Color.WHITE if not _end_btn.disabled else Color(1, 1, 1, 0.45))
 
 
 ## abilities: Array of {id, label, tooltip, enabled, active}. Empty info hides the panel.
@@ -251,11 +266,44 @@ func _build_top_bar() -> void:
 	row.add_child(_ap_pips)
 
 	row.add_child(_spacer())
-	_end_btn = _button("End Activation", func(): end_turn_pressed.emit())
-	_end_btn.tooltip_text = "Finish this unit's activation (Space). With nothing done yet, the selected unit holds for the round."
-	_end_btn.custom_minimum_size = Vector2(200, 44)
-	_end_btn.add_theme_font_size_override("font_size", 16)
-	row.add_child(_end_btn)
+
+
+## The End Turn button, big and alone at the bottom centre, with a line saying what it will do.
+func _build_end_turn() -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.alignment = BoxContainer.ALIGNMENT_END
+	add_child(box)
+	_end_btn = _button("End Turn", func(): end_turn_pressed.emit())
+	_end_btn.tooltip_text = "Finish this unit's turn (Space). If it hasn't done anything yet, it skips this round."
+	_end_btn.custom_minimum_size = Vector2(300, 64)
+	_end_btn.add_theme_font_size_override("font_size", 28)
+	_end_btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	_end_btn.add_theme_constant_override("outline_size", 6)
+	_end_style = StyleBoxFlat.new()
+	_end_style.set_corner_radius_all(10)
+	_end_style.set_border_width_all(2)
+	_end_style.shadow_color = Color(0, 0, 0, 0.45)
+	_end_style.shadow_size = 8
+	_end_style.content_margin_left = 24
+	_end_style.content_margin_right = 24
+	for st in ["normal", "disabled", "pressed", "focus"]:
+		_end_btn.add_theme_stylebox_override(st, _end_style)
+	var hover: StyleBoxFlat = _end_style.duplicate()
+	_end_btn.add_theme_stylebox_override("hover", hover)
+	_end_btn.mouse_entered.connect(func(): hover.bg_color = _end_style.bg_color.lightened(0.15); hover.border_color = Color.WHITE)
+	box.add_child(_end_btn)
+	_end_note = Label.new()
+	_end_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_end_note.add_theme_font_size_override("font_size", 15)
+	_end_note.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_end_note.add_theme_constant_override("outline_size", 6)
+	_end_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(_end_note)
+	box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 0)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	box.offset_bottom = -40
 
 
 func _build_banner() -> void:
@@ -339,7 +387,7 @@ func _build_hover() -> void:
 
 func _build_help() -> void:
 	var help := Label.new()
-	help.text = "LMB select / move / target   RMB or Esc cancel   1-4 abilities   Tab next ready unit   WASD pan   Q/E rotate   Wheel zoom"
+	help.text = "LMB select / move / target   RMB or Esc cancel   1-4 abilities   Space end turn   Tab next ready unit   WASD pan   Q/E rotate   Wheel zoom"
 	help.modulate = Color(1, 1, 1, 0.7)
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(help)

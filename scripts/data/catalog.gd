@@ -22,6 +22,7 @@ extends RefCounted
 
 ## Cooldowns count rounds and tick at the start of each round: 2 = skip the next round.
 const MIN_COOLDOWN := 2
+const MAX_WOLVES := 2  # per side, at any one time
 ## Rounds a ranger needs after disengaging before it can do so again.
 const DISENGAGE_COOLDOWN := 2
 
@@ -42,12 +43,12 @@ const ARCHETYPES := {
 
 const UNITS := {
 	"paladin": {"name": "Paladin", "hp": 22, "armor": 2, "move": 3, "color": Color(0.95, 0.95, 0.85),
-		"abilities": ["strike", "smite", "lay_on_hands"], "traits": ["aura"]},
+		"abilities": ["strike", "smite", "shield_of_faith"], "traits": ["aura"]},
 	"wizard": {"name": "Wizard", "hp": 15, "armor": 1, "move": 3, "color": Color(0.4, 0.3, 0.95),
 		"abilities": ["magic_missile", "fireball", "arcane_shield", "teleport"]},
-	"rogue": {"name": "Rogue", "hp": 16, "armor": 1, "move": 4, "stride": 2, "color": Color(0.35, 0.3, 0.4),
+	"rogue": {"name": "Rogue", "hp": 16, "armor": 1, "move": 4, "stride": 2, "pace": 1.0, "color": Color(0.35, 0.3, 0.4),
 		"abilities": ["stab", "sneak_attack", "vanish"], "traits": ["fleet", "tumble"]},
-	"ranger": {"name": "Ranger", "hp": 14, "armor": 0, "move": 6, "color": Color(0.2, 0.55, 0.2),
+	"ranger": {"name": "Ranger", "hp": 14, "armor": 0, "move": 6, "pace": 1.3, "color": Color(0.2, 0.55, 0.2),
 		"abilities": ["shoot", "volley", "fog_cloud"], "traits": ["disengage"]},
 	"druid": {"name": "Druid", "hp": 16, "armor": 1, "move": 4, "color": Color(0.55, 0.38, 0.18),
 		"abilities": ["thorn_lash", "entangle", "summon_wolves"]},
@@ -65,6 +66,7 @@ const TRAITS := {
 const STATUS_NAMES := {
 	"hidden": "Hidden",
 	"rooted": "Rooted",
+	"faith": "Shield of Faith",
 }
 
 const ABILITIES := {
@@ -77,8 +79,9 @@ const ABILITIES := {
 	"smite": {"name": "Divine Smite", "cost": 3, "range": 1, "target": "enemy", "kind": "melee",
 		"school": "radiant", "damage": 7, "cooldown": 2, "fx": "melee",
 		"desc": "Pour holy light through your blade. 7 radiant damage."},
-	"lay_on_hands": {"name": "Lay on Hands", "cost": 2, "range": 1, "target": "ally", "heal": 8,
-		"cooldown": 3, "charges": 2, "fx": "none", "desc": "Heal an adjacent ally (or yourself) for 8. Twice per battle."},
+	"shield_of_faith": {"name": "Shield of Faith", "cost": 2, "range": 3, "target": "ally",
+		"status": "faith", "status_turns": 2, "cooldown": 2, "fx": "none",
+		"desc": "+2 Armor to yourself or an ally within 3 tiles until the end of next round."},
 	# --- Wizard ---
 	"magic_missile": {"name": "Magic Missile", "cost": 1, "range": 6, "target": "enemy", "kind": "spell",
 		"school": "arcane", "damage": 3, "pierce": true, "basic": true, "fx": "bolt",
@@ -98,8 +101,8 @@ const ABILITIES := {
 		"damage": 4, "sneak": 4, "cooldown": 2, "fx": "melee",
 		"desc": "4 damage, +4 if you are Hidden or another of your units is next to the target."},
 	"vanish": {"name": "Vanish", "cost": 1, "range": 0, "target": "self", "affects": "allies",
-		"status": "hidden", "status_turns": 2, "cooldown": 3, "quick": true, "fx": "none",
-		"desc": "Quick: can be used as well as an attack. Hidden until the end of next round: can't be targeted from more than 1 tile away. Attacking or taking damage reveals you."},
+		"status": "hidden", "status_turns": 2, "cooldown": 3, "quick": true, "needs_cover": true, "fx": "none",
+		"desc": "Quick: can be used as well as an attack. Only in a forest or next to cover (trees, rocks, walls). Hidden until the end of next round: enemies can't target you at all. Attacking or taking damage reveals you."},
 	# --- Ranger ---
 	"shoot": {"name": "Shoot", "cost": 1, "range": 6, "min_range": 2, "target": "enemy", "kind": "ranged",
 		"damage": 3, "basic": true, "fx": "bolt", "desc": "Loose an arrow. Range 2-6 (+1 from high ground)."},
@@ -114,8 +117,8 @@ const ABILITIES := {
 		"school": "nature", "damage": 3, "basic": true, "fx": "bolt", "desc": "A whip of thorns. 3 damage."},
 	"entangle": {"name": "Entangle", "cost": 2, "range": 4, "target": "tile", "radius": 1,
 		"kind": "spell", "school": "nature", "damage": 2, "status": "rooted", "status_turns": 1, "cooldown": 2, "fx": "none",
-		"desc": "Grasping thorny vines: 2 damage to enemies in a 3x3 area, and they cannot move during their next activation."},
+		"desc": "Grasping thorny vines: 2 damage to enemies in a 3x3 area. During their next activation they must spend 1 Action Point to tear free before they can walk."},
 	"summon_wolves": {"name": "Summon Wolves", "cost": 3, "range": 0, "target": "self",
 		"effect": "summon", "cooldown": 4, "fx": "none",
-		"desc": "Call 2 wolves to adjacent tiles. They activate from next round. Summons don't count as troops."},
+		"desc": "Call wolves to adjacent tiles until you have 2. They activate from next round. Summons don't count as troops."},
 }

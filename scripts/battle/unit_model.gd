@@ -11,7 +11,7 @@ const WOLF_SCALE := 0.78        # modelled 1.65 from nose to tail
 ## Clips for each moment, from the Universal Animation Library. An ability is looked up by id.
 const CLIPS := {
 	"paladin": {"idle": "Idle_Shield", "walk": "Jog_Fwd", "strike": "Sword_Regular_A", "smite": "Sword_Regular_C",
-		"lay_on_hands": "Interact", "block": "Sword_Block"},
+		"shield_of_faith": "Interact", "block": "Sword_Block"},
 	"wizard": {"idle": "Idle", "walk": "Walk", "magic_missile": "Spell_Simple_Shoot", "fireball": "Spell_Simple_Shoot",
 		"arcane_shield": "Spell_Simple_Enter", "teleport": "Spell_Simple_Enter"},
 	"rogue": {"idle": "Sword_Idle", "walk": "Sprint", "stab": "Sword_Regular_B", "sneak_attack": "Sword_Regular_A",

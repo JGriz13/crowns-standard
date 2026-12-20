@@ -21,8 +21,8 @@ health, spells and reactions.
    the unit: a long walk uses up Action, and a 3-cost ability borrows 1 Movement. So each unit
    chooses between going far and hitting hard.
 4. **Cooldowns:** every ability except basic attacks has a cooldown of at least 2 rounds, so it
-   **can't be used on that unit's next activation**. Healing is also limited per battle:
-   Lay on Hands ×2 is the only heal.
+   **can't be used on that unit's next activation**. There is no healing: units are protected
+   instead (Arcane Shield, Shield of Faith, cover, armor).
 5. If you select a unit and press End Activation without doing anything, it **holds** for the round.
 
 ## Win / lose
@@ -45,10 +45,10 @@ Each commander gives the whole army one bonus:
 | Class | Role | Abilities (first playable) |
 |---|---|---|
 | Wizard | Artillery / utility | Magic Missile (ignores armor), Fireball (area, friendly fire, burns forests, melts ice), Arcane Shield, Teleport |
-| Rogue | Fast melee | Stab, Sneak Attack (+4 when Hidden or flanking), Vanish (quick); walks 2 tiles per Movement and tumbles through enemies |
+| Rogue | Fast melee | Stab, Sneak Attack (+4 when Hidden or flanking), Vanish (quick; needs cover; enemies can't target her while Hidden); walks 2 tiles per Movement and tumbles through enemies |
 | Ranger | Ranged control | Shoot, Volley (area), Fog Cloud (blocks ranged targeting from range); **Disengage** reaction: steps away when an enemy moves next to it, then can't do so again next round |
-| Paladin | Frontline | Strike, Divine Smite, Lay on Hands; **Aura of Protection**: nearby allies take −1 damage |
-| Druid | Summoner / control | Thorn Lash, Entangle (roots an area), Summon Wolves (2 "pawn" units) |
+| Paladin | Frontline | Strike, Divine Smite, Shield of Faith (+2 Armor); **Aura of Protection**: nearby allies take −1 damage |
+| Druid | Summoner / control | Thorn Lash, Entangle (roots an area: tearing free costs 1 Action), Summon Wolves (up to 2 at a time) |
 
 Ranks were in the original idea: the same class at different power levels. They aren't in the first
 playable yet.

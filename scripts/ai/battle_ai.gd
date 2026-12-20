@@ -132,6 +132,8 @@ func _best_plan(u: Unit) -> Dictionary:
 	for d: Vector2i in dests:
 		b.grid.move_unit(u, d)
 		# Pay for the walk while planning, so only abilities still affordable afterwards count.
+		if d != origin and u.statuses.has("rooted"):
+			b._pay_action(u, 1)  # tearing free of Entangle
 		b._pay_walk(u, dests[d], reach["effort"].get(d, 0))
 		var move_score: float = _pos_score(u) - base - dests[d] * MP_WEIGHT
 		pos[d] = move_score
@@ -281,6 +283,8 @@ func _ability_value(u: Unit, ab: Dictionary, c: Vector2i) -> float:
 				v += heal_v
 		if ab.has("shield") and not enemy and _threatened(t):
 			v += 3.5 if t.shield == 0 else 0.5
+		if ab.get("status", "") == "faith" and not enemy and not t.statuses.has("faith") and _threatened(t):
+			v += 3.0 * w
 		if ab.get("status", "") == "rooted" and enemy and not t.statuses.has("rooted"):
 			var root_v := 2.5 if not t.activated else 1.5
 			if _on("focus") and ROLE[t.type_id] == "melee" and not t.activated:
@@ -301,8 +305,8 @@ func _ability_value(u: Unit, ab: Dictionary, c: Vector2i) -> float:
 		for n in b.grid.neighbors(u.cell):
 			if b.grid.is_passable(n) and not b.grid.units.has(n):
 				room += 1
-		if wolves < 4 and room > 0:
-			v += 7.0
+		if wolves < Catalog.MAX_WOLVES and room > 0:
+			v += 3.5 * mini(Catalog.MAX_WOLVES - wolves, room)
 	return v
 
 
@@ -342,7 +346,9 @@ func _pos_score(u: Unit, after_acting := false) -> float:
 	match role:
 		"melee":
 			if u.type_id == "rogue":
-				# Lurks within a dash of the enemy rather than leading the charge.
+				# Lurks near cover she can vanish behind, within a dash of the enemy.
+				if b.has_hiding_place(u.cell) and not u.cooldowns.has("vanish"):
+					s += 0.8
 				s -= absf(dmin - (6 if after_acting else 5)) * 0.8
 			else:
 				s -= dmin * 1.0

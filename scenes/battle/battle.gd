@@ -310,9 +310,25 @@ func points_left(u: Unit) -> int:
 	return u.move_left + u.ap_left
 
 
-## How far the unit can walk now. Rooted units keep their points but can't spend them on walking.
+## How far the unit can walk now. A rooted unit must first spend 1 Action Point tearing free.
 func walk_budget(u: Unit) -> int:
-	return 0 if u.statuses.has("rooted") else points_left(u)
+	if u.statuses.has("rooted"):
+		return points_left(u) - 1 if u.ap_left >= 1 else 0
+	return points_left(u)
+
+
+## Cells next to cover a Rogue can slip out of sight behind (or the forest she stands in).
+func has_hiding_place(c: Vector2i) -> bool:
+	if grid.terrain[c] == BattleGrid.Terrain.FOREST:
+		return true
+	for n in grid.neighbors(c):
+		if grid.terrain[n] in [BattleGrid.Terrain.FOREST, BattleGrid.Terrain.ROCK, BattleGrid.Terrain.WALL]:
+			return true
+	return false
+
+
+func wolves_of(t: int) -> int:
+	return units.filter(func(o: Unit) -> bool: return o.team == t and o.type_id == "wolf").size()
 
 
 ## Where a unit can walk for `budget` points (default: everything it has left).
@@ -357,7 +373,7 @@ func _begin_activation(t: int) -> void:
 			_run_ai.call_deferred()
 		else:
 			var who := "Your move" if ai_teams.has(true) else "%s: your move" % TEAM_NAMES[team]
-			hud.show_banner("%s - pick a unit to activate" % who, TEAM_COLORS[team])
+			hud.show_banner("%s - pick a unit to take its turn" % who, TEAM_COLORS[team])
 		return
 	_end_round()
 
@@ -367,7 +383,7 @@ func _end_activation() -> void:
 		return
 	var u: Unit = active_unit if is_instance_valid(active_unit) else selected
 	if u == null or u.team != team or u.activated:
-		hud.add_log("Select a unit first. Ending its activation without acting makes it hold.")
+		hud.add_log("Select a unit first. Ending its turn without doing anything makes it skip the round.")
 		return
 	if active_unit == null:
 		hud.add_log("%s's %s holds position." % [TEAM_NAMES[u.team], u.data["name"]])
@@ -554,7 +570,7 @@ func _on_click(c: Vector2i) -> void:
 	elif selected and _is_controllable(selected):
 		hud.warn_movement()
 		if selected.statuses.has("rooted"):
-			hud.add_log("The %s is rooted and can't walk this activation." % selected.data["name"])
+			hud.add_log("The %s is rooted: it needs 1 Action Point to tear free before it can walk." % selected.data["name"])
 		elif points_left(selected) == 0:
 			hud.add_log("The %s has no points left this round." % selected.data["name"])
 		else:
@@ -583,11 +599,11 @@ func _is_controllable(u: Unit) -> bool:
 
 func _try_select(u: Unit) -> void:
 	if active_unit != null and u != active_unit:
-		hud.add_log("The %s is mid-activation. Press End Activation first." % active_unit.data["name"])
+		hud.add_log("The %s is in the middle of its turn. Press End Turn first." % active_unit.data["name"])
 		return
 	if u.activated:
 		_inspect(u)
-		hud.add_log("The %s has already activated this round." % u.data["name"])
+		hud.add_log("The %s has already had its turn this round." % u.data["name"])
 		return
 	_select(u)
 
@@ -658,7 +674,11 @@ func _update_hover(c: Vector2i) -> void:
 	elif state == State.IDLE and selected and reach.get("costs", {}).has(c):
 		var cost: int = reach["costs"][c]
 		var borrowed := maxi(0, cost - selected.move_left)
-		text += "\n>> Move here: costs %d" % cost
+		var tiles: int = grid.path_to(reach, c).size()
+		if selected.data.get("stride", 1) > 1:
+			text += "\n>> Move here: %d tiles for %d point%s (%d tiles per point)" % [tiles, cost, "" if cost == 1 else "s", selected.data["stride"]]
+		else:
+			text += "\n>> Move here: costs %d" % cost
 		if borrowed > 0:
 			text += " (%d from Action)" % borrowed
 		text += "\nLeaves Movement %d, Action %d" % [selected.move_left - (cost - borrowed), selected.ap_left - borrowed]
@@ -674,6 +694,11 @@ func _move(u: Unit, dest: Vector2i) -> void:
 	_commit(u)
 	var cost: int = reach["costs"][dest]
 	var path := grid.path_to(reach, dest)
+	if u.statuses.has("rooted"):
+		_pay_action(u, 1)
+		u.statuses.erase("rooted")
+		u.refresh()
+		hud.add_log("%s's %s tears free of the vines." % [TEAM_NAMES[u.team], u.data["name"]])
 	_pay_walk(u, cost, reach["effort"][dest])
 	state = State.BUSY
 	_clear(_range_layer)
@@ -693,7 +718,7 @@ func _walk(u: Unit, path: Array) -> void:
 	for c: Vector2i in path:
 		var p := grid.cell_to_world(c)
 		tw.tween_callback(u.face.bind(p - prev))
-		tw.tween_property(u, "position", p, 0.24 / u.data.get("stride", 1))
+		tw.tween_property(u, "position", p, 0.24 / u.data.get("stride", 1) / u.data.get("pace", 1.0))
 		prev = p
 	await tw.finished
 	if is_instance_valid(u):
@@ -766,15 +791,19 @@ func _can_use(u: Unit, id: String) -> String:
 	if u.team != team:
 		return "That unit is not yours."
 	if u.activated:
-		return "The %s has already activated this round." % u.data["name"]
+		return "The %s has already had its turn this round." % u.data["name"]
 	if active_unit != null and active_unit != u:
-		return "The %s is mid-activation." % active_unit.data["name"]
+		return "The %s is in the middle of its turn." % active_unit.data["name"]
 	if u.acted and not ab.get("quick", false):
-		return "The %s has already used an ability this activation." % u.data["name"]
+		return "The %s has already used an ability this turn." % u.data["name"]
 	if u.cooldowns.has(id):
 		return "%s recharges in %d round(s)." % [ab["name"], u.cooldowns[id]]
 	if u.charges.has(id) and u.charges[id] <= 0:
 		return "%s has no uses left this battle." % ab["name"]
+	if ab.get("needs_cover", false) and not has_hiding_place(u.cell):
+		return "The %s needs a forest or cover next to her to hide." % u.data["name"]
+	if ab.get("effect", "") == "summon" and wolves_of(u.team) >= Catalog.MAX_WOLVES:
+		return "You already have %d wolves." % Catalog.MAX_WOLVES
 	if points_left(u) < ab["cost"]:
 		return "%s needs %d points; the %s has %d left." % [ab["name"], ab["cost"], u.data["name"], points_left(u)]
 	return ""
@@ -826,14 +855,15 @@ func _los_blocked(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
 	return not grid.has_los(from, target)
 
 
-## Units in fog, and Hidden rogues, can only be targeted from 1 tile away. Blasts aimed at a tile
-## still catch them.
+## Hidden rogues can't be targeted by enemies at all, and units in fog only from 1 tile away.
+## Blasts aimed at a tile still catch them.
 func _concealed(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
+	var t: Unit = grid.units.get(target)
+	var att: Unit = grid.units.get(from)
+	if t != null and t.statuses.has("hidden") and (att == null or att.team != t.team):
+		return true
 	if ab.get("kind", "") == "melee" or BattleGrid.dist(from, target) <= 1:
 		return false
-	var t: Unit = grid.units.get(target)
-	if t != null and t.statuses.has("hidden"):
-		return true
 	for z in zones:
 		if z["type"] == "fog" and _in_zone(z, target):
 			return true
@@ -958,8 +988,9 @@ func _cooldown_of(ab: Dictionary) -> int:
 
 func _summon_wolves(u: Unit) -> void:
 	var count := 0
+	var room := Catalog.MAX_WOLVES - wolves_of(u.team)
 	for n in grid.neighbors(u.cell):
-		if count >= 2:
+		if count >= room:
 			break
 		if grid.is_passable(n) and not grid.units.has(n):
 			var w := _spawn("wolf", u.team, n)
@@ -989,6 +1020,8 @@ func _armor(u: Unit) -> int:
 			if o != u and o.team == u.team and BattleGrid.dist(o.cell, u.cell) <= 1:
 				a += Catalog.ARCHETYPES[archetypes[u.team]]["armor_bonus"]
 				break
+	if u.statuses.has("faith"):
+		a += 2
 	return a
 
 
@@ -1150,7 +1183,7 @@ func _refresh_all() -> void:
 	hud.update_turn(round_num, status, TEAM_COLORS[team], commander)
 	var shown := active_unit if active_unit != null else selected
 	if shown != null and shown.team == team and not shown.activated:
-		hud.update_points(shown.data["name"], shown.move_left, speed_of(shown), shown.ap_left, action_of(shown))
+		hud.update_points(shown.data["name"], shown.move_left, speed_of(shown), shown.ap_left, action_of(shown), shown.data.get("stride", 1))
 	else:
 		hud.clear_points()
 	_update_end_button()
@@ -1171,14 +1204,16 @@ func _unit_info(u: Unit) -> String:
 	if u.shield > 0:
 		s += "    Shield %d" % u.shield
 	if u.activated:
-		s += "\nDONE: already activated this round"
+		s += "\nDONE: already had its turn this round"
 	elif u.team == team:
 		s += "\nMovement %d    Action %d    %s" % [u.move_left, u.ap_left,
 			"Ability used" if u.acted else "Ability ready"]
+		if u.data.get("stride", 1) > 1:
+			s += "\nWalks %d tiles per Movement point (up to %d tiles with %d points)" % [u.data["stride"], u.data["stride"] * walk_budget(u), walk_budget(u)]
 		if u.statuses.has("rooted"):
-			s += "\nROOTED: can't walk this activation"
+			s += "\nROOTED: spend 1 Action Point to tear free before walking"
 	else:
-		s += "\nWaiting to activate"
+		s += "\nWaiting for its turn"
 	for tr: String in u.data.get("traits", []):
 		s += "\n" + Catalog.TRAITS[tr]
 		if tr == "disengage" and u.cooldowns.has("disengage"):
@@ -1187,16 +1222,20 @@ func _unit_info(u: Unit) -> String:
 
 
 func _update_end_button() -> void:
-	if not _human_turn() or state == State.SETUP or state == State.GAME_OVER:
-		hud.set_end_button("%s is acting..." % TEAM_NAMES[team] if state != State.GAME_OVER else "Battle over", false, false)
-		return
-	if active_unit != null:
+	var color: Color = TEAM_COLORS[team]
+	if state == State.GAME_OVER:
+		hud.set_end_button("Battle over", "", false, false, color)
+	elif state == State.SETUP:
+		hud.set_end_button("End Turn", "", false, false, color)
+	elif not _human_turn():
+		hud.set_end_button("Enemy turn", "%s is moving..." % TEAM_NAMES[team], false, false, color)
+	elif active_unit != null:
 		var spent: bool = active_unit.acted and reach.get("costs", {}).is_empty() and not _has_quick(active_unit)
-		hud.set_end_button("End %s's activation" % active_unit.data["name"], true, spent)
+		hud.set_end_button("End Turn", ("The %s is done  -  press Space" if spent else "Finish the %s's turn  -  Space") % active_unit.data["name"], true, spent, color)
 	elif selected and selected.team == team and not selected.activated:
-		hud.set_end_button("Hold %s (skip)" % selected.data["name"], true, false)
+		hud.set_end_button("End Turn", "The %s skips this round  -  Space" % selected.data["name"], true, false, color)
 	else:
-		hud.set_end_button("Select a unit", false, false)
+		hud.set_end_button("End Turn", "Pick a unit to take its turn", false, false, color)
 
 
 func _update_roster() -> void:
@@ -1280,7 +1319,7 @@ func _show_path(u: Unit, dest: Vector2i, cost: int) -> void:
 		prev = p
 	_make_marker(dest, Color(1.0, 0.95, 0.6, 0.55), _aoe_layer, true)
 	var l := Label3D.new()
-	l.text = str(cost)
+	l.text = str(cost) if u.data.get("stride", 1) == 1 else "%d pt\n%d tiles" % [cost, path.size()]
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
 	l.render_priority = 10
@@ -1439,7 +1478,7 @@ func _ability_vfx(u: Unit, id: String, c: Vector2i) -> void:
 			Fx.flash(self, u.position + Vector3(0, 1.0, 0), Color(0.65, 0.45, 1.0), 3.0, 3.0)
 		"fog_cloud":
 			Fx.smoke(self, at + Vector3(0, 0.5, 0), Color(0.8, 0.82, 0.85), 30, 1.3)
-		"lay_on_hands":
+		"shield_of_faith":
 			Fx.burst(self, at + Vector3(0, 0.2, 0), Color(1.0, 0.88, 0.45), 30, 1.3, 0.07, 1.1, true)
 		"vanish":
 			Fx.smoke(self, u.position + Vector3(0, 0.5, 0), Color(0.2, 0.17, 0.25), 22, 0.5)

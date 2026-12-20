@@ -1,6 +1,6 @@
 extends SceneTree
 ## Monkey test of the human input path: a fake player clicks units, tiles, ability hotkeys,
-## the roster and End Activation at random against the Tactical AI. Any script error shows up
+## the roster and End Turn at random against the Tactical AI. Any script error shows up
 ## in the output. Run:
 ##   Godot_console.exe --headless --path . -s tests/fuzz_human.gd -- [seed] [actions]
 
@@ -62,7 +62,7 @@ func _run() -> void:
 				match rng.randi() % 2:
 					0: b._on_roster_pressed(rng.randi() % maxi(1, b.units.size()))
 					1: _key(KEY_ESCAPE)
-			6:  # end activation (button or Space)
+			6:  # end turn (button or Space)
 				if rng.randf() < 0.5:
 					b._on_end_pressed()
 				else:

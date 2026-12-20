@@ -14,7 +14,7 @@ func _init(p_title: String, p_color: Color) -> void:
 	title = p_title
 	color = p_color
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	custom_minimum_size = Vector2(150, 40)
+	custom_minimum_size = Vector2(230, 40)
 
 
 func set_values(p_value: int, p_capacity: int) -> void:

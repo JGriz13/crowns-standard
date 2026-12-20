@@ -19,7 +19,8 @@ Ranges are in tiles, counting diagonals as 1 ("r2–6" = 2 to 6 tiles away).
   Movement can be split around the ability.
 - Movement and Action trade 1:1 automatically within the unit. Walking past its Movement uses
   Action (amber tiles); an ability costing more than its Action borrows Movement.
-- **Rooted** units can't walk, but keep their points for abilities.
+- **Rooted** units must spend 1 Action Point to tear free before they can walk. They can still
+  use abilities without tearing free.
 - After the unit's first move or ability you're **locked to it** until End Activation. The game
   ends the activation automatically once the unit has acted and can't move anymore.
 - **Hold:** select a ready unit and press End Activation without doing anything. It counts as
@@ -41,7 +42,7 @@ impassable.
 **Cooldowns:** every ability except basic attacks has a cooldown of at least **2 rounds**, so it
 can't be used on the unit's next activation. Cooldowns tick at the start of each round.
 Basic attacks (no cooldown): Strike, Mace, Bite, Shoot, Magic Missile, Thorn Lash.
-**Charges** (uses per battle): Lay on Hands ×2.
+There is no healing: protection comes from Arcane Shield, Shield of Faith, cover and armor.
 
 ## 2. Damage, in order
 1. Base damage
@@ -84,7 +85,7 @@ This applies to both sides, and area spells aimed at a tile still hit inside it.
 |---|---|---|---|---|---|
 | Strike | 1 | 1 | 4 damage (melee) | — | Gets Flank and Charge bonuses |
 | Divine Smite | 3 | 1 | 7 radiant (melee) | 2 | The game's biggest single hit |
-| Lay on Hands | 2 | 1 (or self) | Heal 8 | 3 | **2 per battle** |
+| Shield of Faith | 2 | 3 (or self) | **+2 Armor** until the end of next round | 2 | |
 | *Aura of Protection* | trait | 1 | Allies within 1, including itself, take −1 damage | | |
 
 ### Wizard — 15 HP · Armor 1 · Movement 3
@@ -100,7 +101,7 @@ This applies to both sides, and area spells aimed at a tile still hit inside it.
 |---|---|---|---|---|---|
 | Stab | 1 | 1 | 4 damage (melee) | — | Gets Flank, Charge and Ember bonuses |
 | Sneak Attack | 2 | 1 | 4 damage, **+4** if the Rogue is Hidden or another of your units is next to the target | 2 | |
-| Vanish | 1 | self | **Hidden** until the end of next round: can't be targeted from more than 1 tile away | 3 | **Quick:** doesn't use up the Rogue's ability for the turn, so it can come before or after an attack |
+| Vanish | 1 | self | **Hidden** until the end of next round: enemies can't target the Rogue at all. Only in a forest or next to trees, rocks or a wall | 3 | **Quick:** doesn't use up the Rogue's ability for the turn, so it can come before or after an attack |
 | *Fleet-footed* | trait | | Walks 2 tiles per Movement Point (halves round up) | | Rough ground and climbing count double, as usual, before halving |
 | *Tumble* | trait | | Moves through enemies | | Can't stop on them |
 
@@ -118,8 +119,8 @@ Attacking or taking damage reveals a Hidden Rogue. Area attacks aimed at a tile 
 | Ability | AP | Range | Effect | Cooldown | Notes |
 |---|---|---|---|---|---|
 | Thorn Lash | 1 | 5 | 3 nature (spell) | — | |
-| Entangle | 2 | 4 | 3×3, enemies only: 2 damage and **Rooted**: no movement during their next activation | 2 | Rooting a unit that has already acted this round carries over to its next activation. Doesn't stop attacks or Teleport |
-| Summon Wolves | 3 | self | 2 wolves on free adjacent tiles | 4 | No cap on how many wolves exist |
+| Entangle | 2 | 4 | 3×3, enemies only: 2 damage and **Rooted**: during their next activation they must spend 1 Action Point to tear free before walking | 2 | Rooting a unit that has already acted this round carries over to its next activation. Doesn't stop attacks or Teleport |
+| Summon Wolves | 3 | self | Wolves on free adjacent tiles until you have 2 | 4 | **Never more than 2 wolves** at once; can't be cast while you have 2 |
 
 ### Wolf (summon) — 6 HP · Armor 0 · Movement 5
 | Ability | AP | Range | Effect | Notes |
@@ -132,8 +133,8 @@ Attacking or taking damage reveals a Hidden Rogue. Area attacks aimed at a tile 
 - Wolves **don't count as troops**: when all your non-summoned units are gone you lose, whatever
   wolves remain, and the wolves vanish.
 - Each wolf has its own Movement and Action, like any other unit.
-- **Side effect:** wolves inflate a side's activation count. A Druid side with 2 wolves has
-  7 activations to the enemy's 5, which gives it extra tempo. It gets to wait and react, and
+- **Side effect:** wolves inflate a side's activation count. A Druid side with 2 wolves (the
+  most it can have) has 7 activations to the enemy's 5, which gives it extra tempo. It gets to wait and react, and
   finish the round with back-to-back moves. It's also extra clicking.
 - **Proposal: one pack activation.** Activating one wolf activates every wolf you own: each can
   move and bite, each paying its own MP and AP. That removes the tempo inflation and the busywork,

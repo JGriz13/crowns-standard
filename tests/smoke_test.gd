@@ -148,12 +148,13 @@ func _run() -> void:
 		if not ab.get("basic", false) and b._cooldown_of(ab) < Catalog.MIN_COOLDOWN:
 			check(false, "%s should have a cooldown" % id)
 
-	# Limited uses: Lay on Hands works twice per battle.
+	# Shield of Faith: +2 Armor.
 	var rp := find(1, "paladin")
-	check(rp.charges.get("lay_on_hands", 0) == 2, "Paladins start with 2 Lay on Hands")
-	rp.charges["lay_on_hands"] = 0
+	var before_armor: int = b._armor(rp)
+	rp.statuses["faith"] = 2
+	check(b._armor(rp) == before_armor + 2, "Shield of Faith gives +2 Armor")
+	rp.statuses.erase("faith")
 	b.team = 1
-	check(b._can_use(rp, "lay_on_hands").contains("no uses left"), "...and can't use it once they run out")
 
 	# The rogue: stride, tumble, Sneak Attack and Vanish.
 	var rog := find(1, "rogue")
@@ -165,9 +166,14 @@ func _run() -> void:
 	check(b.reach_for(rog, 1)["costs"].has(Vector2i(16, 0)), "The rogue tumbles through an enemy")
 	var sneak: Dictionary = Catalog.ABILITIES["sneak_attack"]
 	check(b._compute_damage(rog, vic, sneak) == 4, "Sneak Attack head-on: 4 damage + 1 burning blades - 1 armor")
+	var ground: int = g.terrain[rog.cell]
+	b._select(rog)
+	check(b._can_use(rog, "vanish").contains("cover"), "The rogue can't vanish out in the open")
+	g.terrain[rog.cell] = BattleGrid.Terrain.FOREST
 	await b._use_ability(rog, "vanish", rog.cell)
+	g.terrain[rog.cell] = ground
 	check(rog.statuses.has("hidden") and b._compute_damage(rog, vic, sneak) == 8 and not rog.acted, "Vanish hides the rogue without using its ability, and adds 4 to Sneak Attack")
-	check(b._concealed(Vector2i(14, 0), rog.cell, Catalog.ABILITIES["shoot"]) and not b._concealed(vic.cell, rog.cell, Catalog.ABILITIES["thorn_lash"]), "Hidden units can only be targeted from next to them")
+	check(b._concealed(Vector2i(14, 0), rog.cell, Catalog.ABILITIES["shoot"]) and b._concealed(vic.cell, rog.cell, Catalog.ABILITIES["strike"]), "Enemies can't target a hidden rogue at all, even from next to her")
 	b._apply_damage(rog, 1, Color.WHITE)
 	check(not rog.statuses.has("hidden"), "Damage reveals a hidden rogue")
 	b.active_unit = null
@@ -177,6 +183,10 @@ func _run() -> void:
 	b._select(druid)
 	await b._use_ability(druid, "summon_wolves", druid.cell)
 	check(find(1, "wolf") != null, "Druid summons wolves")
+	druid.cooldowns.clear()
+	druid.acted = false
+	druid.ap_left = 3
+	check(b._can_use(druid, "summon_wolves").contains("already have"), "...but never more than 2 at a time")
 	for type_id in ["paladin", "wizard", "rogue", "ranger", "druid"]:
 		var u := find(1, type_id)
 		if u:
@@ -258,7 +268,9 @@ func _run() -> void:
 	ep.move_left = 4
 	ep.statuses["rooted"] = 1
 	eb._select(ep)
-	check(eb.reach["costs"].is_empty() and eb._can_use(ep, "smite") == "", "A rooted unit can't walk but can still use abilities")
+	check(not eb.reach["costs"].is_empty() and eb.walk_budget(ep) == 5 and eb._can_use(ep, "smite") == "", "A rooted unit spends 1 Action to tear free, then walks; it can still use abilities")
+	ep.ap_left = 0
+	check(eb.walk_budget(ep) == 0, "...but with no Action left it stays stuck")
 	eb.queue_free()
 
 	# The AI can play a stretch of a real battle without errors.
