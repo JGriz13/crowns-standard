@@ -1,7 +1,8 @@
 """Builds the battlefield's landmarks: low walls, bridges, standing stones, an altar and a ruined tower.
   blender --background --python tools/blender/landmarks.py            (full quality)
   blender --background --python tools/blender/landmarks.py -- 512 4   (quick draft: texture size, samples)
-Writes assets/models/landmarks/landmarks.glb and its textures. One tile is one metre; every piece
+Writes assets/models/landmarks/landmarks.glb and its textures. Full-quality runs also save the pieces in the
+model library; "-- library" does only that, from the files already built. One tile is one metre; every piece
 stands on y = 0 with its tile centred on the origin. Stone is baked grey, and the game tints it per land.
 """
 import sys, os, math, random
@@ -12,9 +13,42 @@ import forge
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-SIZE = int(args[0]) if args else 2048
-SAMPLES = int(args[1]) if len(args) > 1 else 48
+SIZE = int(args[0]) if args and args[0].isdigit() else 2048
+SAMPLES = int(args[1]) if len(args) > 1 and args[1].isdigit() else 48
 random.seed(4)
+OUT = os.path.join(ROOT, "assets/models/landmarks")
+SETS = [("Wall_Pier", ["wall_pier"]), ("Wall_Arm", ["wall_arm0"]), ("Wall_Arm_Low", ["wall_arm1"]), ("Wall_Arm_Fallen", ["wall_arm2"]),
+        ("Stone_Bridge", ["bridge_deck"]), ("Stone_Bridge_Parapet", ["bridge_rail"]), ("Timber_Bridge", ["plank_deck"]), ("Timber_Bridge_Rail", ["plank_rail"]),
+        ("Standing_Stone_1", ["menhir0", "runes0"]), ("Standing_Stone_2", ["menhir1", "runes1"]), ("Standing_Stone_3", ["menhir2", "runes2"]),
+        ("Altar", ["altar", "altar_runes"]), ("Watchtower", ["tower"])]
+README = """Landmarks
+=========
+Stonework for a battlefield: walls, bridges, standing stones, an altar and a ruined watchtower.
+
+Landmarks.glb   Every piece, laid out in rows so you can see them all. Drag into Godot, Unity, Unreal or Blender.
+Landmarks.blend The same, editable. Recolour all the stone at once in the "Stone colour" node of its material.
+Items/          Each piece on its own, ready to place. One unit is one metre and pieces are made for a grid of
+                1 m tiles: each stands on the ground (y = 0) centred on its tile.
+Textures/       landmarks_color (stone is grey), _mask (white where the stone colour applies), _orm (ambient
+                occlusion, roughness, metallic) and _normal (OpenGL style). _team_example has a weathered grey-brown tint applied.
+
+How the pieces fit:
+  Wall_Pier       goes in the middle of a wall tile. Add a Wall_Arm for each neighbour the wall continues to;
+                  an arm runs from the middle of the tile to its edge along +X, so turn it to face each neighbour.
+                  Wall_Arm_Fallen is a broken end. A Wall_Arm_Low has a slightly lower coping.
+  Stone_Bridge    one tile of road and arch, crossing along X. Its top is level with the banks; the arch drops
+                  about 1 m to the water. Add a Parapet along each outer edge (the piece sits on the +Z side;
+                  turn it 180 degrees for the other). Timber_Bridge and its Rail work the same way.
+  Standing_Stone  about 1.3 to 1.6 m tall, with carved runes that glow.
+  Altar           flat flagstones you can stand on, with a ring of glowing runes.
+  Watchtower      fills a 2 x 2 tile square, centred on the corner where the four tiles meet.
+
+Made for Crown's Standard by tools/blender/landmarks.py. Free to reuse.
+"""
+LIBRARY_ONLY = args[:1] == ["library"]
+if LIBRARY_ONLY:
+    shelve_set(os.path.join(OUT, "landmarks"), "Landmarks", SETS, (0.36, 0.34, 0.30), (0.35, 0.95, 0.55), README)
+    sys.exit(0)
 rnd = random.uniform
 bpy.ops.wm.read_factory_settings(use_empty=True)
 class Rig: pass
@@ -176,6 +210,7 @@ for _ in range(26):
     stone("debris", (math.cos(a) * r, s * 0.32, math.sin(a) * r), (s * 1.4, s * 0.8, s), "tower", Matrix.Rotation(rnd(0, 6), 3, "Y") @ Matrix.Rotation(rnd(-0.5, 0.5), 3, "X"), rough=0.18)
 
 
-OUT = os.path.join(ROOT, "assets/models/landmarks")
 os.makedirs(OUT, exist_ok=True)
 finish(body, os.path.join(OUT, "landmarks"), SIZE, SAMPLES, scale={"rune": 0.3, "arune": 0.3, "aring": 0.3, "tower": 0.9, "bpier": 0.6, "arch": 0.7, "menhir": 1.2})
+if SIZE >= 2048:
+    shelve_set(os.path.join(OUT, "landmarks"), "Landmarks", SETS, (0.36, 0.34, 0.30), (0.35, 0.95, 0.55), README)

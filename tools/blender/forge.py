@@ -1014,3 +1014,55 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=None, glow=(0
         for f in ("UAL1_Standard.glb", "UAL2_Standard.glb", "LICENSE.txt"):
             shutil.copy2(os.path.join(hero_dir, f), anim)
     print("shelved in", home)
+
+
+def shelve_set(out, name, sets, tint, glow, readme, spacing=3.2):
+    """Put a set of separate pieces (out.glb and its baked textures) in the library.
+    sets: [(item name, [mesh names])]; meshes whose names contain "runes" glow."""
+    import shutil
+    slug = os.path.basename(out)
+    home = os.path.join(LIBRARY, name)
+    for d in ("Items", "Textures"):
+        os.makedirs(os.path.join(home, d), exist_ok=True)
+    for m in ("color", "orm", "mask", "normal"):
+        shutil.copy2("%s_%s.png" % (out, m), os.path.join(home, "Textures"))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=out + ".glb")
+    meshes = {o.name.split(".")[0]: o for o in bpy.data.objects if o.type == "MESH"}
+    for o in list(bpy.data.objects):
+        if o.type != "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)
+    plain, live = gear_materials(home, slug, tint)
+    for m, title in ((plain, "Stone"), (live, "Stone (colour adjustable)")):
+        m.name = title
+        for x in m.node_tree.nodes:
+            if x.name == "Team colour":
+                x.name = x.label = "Stone colour"
+    shine = bpy.data.materials.new("Runes"); shine.use_nodes = True
+    g = next(x for x in shine.node_tree.nodes if x.type == "BSDF_PRINCIPLED")
+    g.inputs["Base Color"].default_value = g.inputs["Emission Color"].default_value = tuple(glow) + (1,)
+    g.inputs["Emission Strength"].default_value = 4.0
+    items = []
+    for i, (item, parts) in enumerate(sets):
+        obs = []
+        for p in parts:
+            o = meshes[p]
+            o.data.materials.clear()
+            o.data.materials.append(shine if "runes" in p else plain)
+            obs.append(o)
+        o = join(obs)
+        o.name = o.data.name = item
+        o.location = (0, 0, 0)
+        select([o])
+        bpy.ops.export_scene.gltf(filepath=os.path.join(home, "Items", item + ".glb"), export_format="GLB", use_selection=True, export_yup=True, export_image_format="JPEG", export_jpeg_quality=92)
+        o.location = ((i % 5) * spacing, -(i // 5) * spacing, 0)      # laid out in rows, facing the viewer
+        items.append(o)
+    select(items)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(home, name + ".glb"), export_format="GLB", use_selection=True, export_yup=True, export_image_format="JPEG", export_jpeg_quality=92)
+    for o in items:
+        for i, m in enumerate(o.data.materials):
+            if m == plain:
+                o.data.materials[i] = live
+    clean_and_save(os.path.join(home, name + ".blend"))
+    open(os.path.join(home, "README.txt"), "w").write(readme)
+    print("shelved in", home)
