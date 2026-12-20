@@ -158,11 +158,11 @@ static func _rogue(h: HeroFigure) -> void:
 
 
 static func _ranger(h: HeroFigure) -> void:
-	h.base("Male_Ranger", "T_Ranger_BaseColor", [])
-	h.head("Dark", ["Hair_Beard"], Color(0.3, 0.18, 0.1), true)
-	h.cape(h.team, 0.36, 0.2)
-	h.hold(HeroProps.crossbow(), "r")
-	h.back(HeroProps.quiver(h.team))
+	h.base("Male_Ranger", "T_Ranger_BaseColor", ["Legs", "Arms", "Boots"])
+	h.head("Dark", [], Color(0.24, 0.15, 0.1), true)
+	var gear := h.forged("ranger")
+	gear["crossbow"].set_meta("aim", true)
+	h.hold(gear["crossbow"], "r")
 
 
 static func _druid(h: HeroFigure) -> void:

@@ -9,7 +9,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from forge import *
 import forge
-from mathutils import Matrix
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -120,7 +119,6 @@ relief("buckle_star", [(math.sin(i * math.pi / 8) * (0.031 if i % 4 == 0 else 0.
        lambda x, y, h: V((x, y + 1.045, 0.160 + h)), 0.005, "gold", bevel=0.001, weights=BELT)
 lathe("buckle_gem", V((0, 1.045, 0.164)), V((0, 0, 1)), [(0.010, 0), (0.009, 0.004), (0.005, 0.008), (0, 0.009)], "gem", sides=10, weights=BELT)
 
-def turned(a): return Matrix.Rotation(rad(a), 3, "Y")        # face outward at this angle round the body
 # Spellbook on the left hip, hanging from straps.
 A = 76
 hang = Draped()

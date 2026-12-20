@@ -253,10 +253,6 @@ func shield(n: Node3D) -> void:
 	_attach(n, "lowerarm_l", Transform3D(Basis(Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 1, 0)), e.lerp(w, 0.6) + Vector3(0, 0.06, 0.02)))
 
 
-func back(n: Node3D) -> void:
-	_attach(n, "spine_03", Transform3D(Basis.from_euler(Vector3(0.12, 0, 0.5)), Vector3(-0.07, 1.33, -0.2)))
-
-
 func hip(scene: String, at: Vector3, rot: Vector3, k: float) -> void:
 	_attach((load(scene) as PackedScene).instantiate(), "pelvis", Transform3D(Basis.from_euler(rot).scaled(Vector3.ONE * k), at))
 

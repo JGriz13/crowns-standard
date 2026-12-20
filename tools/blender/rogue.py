@@ -9,7 +9,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from forge import *
 import forge
-from mathutils import Matrix
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -116,7 +115,6 @@ b2 = belt("belt2", 0.945, -0.030, 40, 0.0135, 0.197, 0.171, "hide", 0.35)
 p = b1(0); box("buckle", p + V((0, 0, 0.008)), (0.052, 0.040, 0.006), "steel", None, 0.002, weights=BELT)
 box("buckle_hole", p + V((0, 0, 0.0105)), (0.034, 0.022, 0.005), "leather", None, 0.001, weights=BELT)
 box("buckle_pin", p + V((0.004, 0, 0.0135)), (0.040, 0.005, 0.004), "steel", None, 0.001, weights=BELT)
-def turned(a): return Matrix.Rotation(rad(a), 3, "Y")
 def pouch(a, dy, w, h, d, wts):
     q = b1(a) + around_y(a) * (d / 2 + 0.006) + V((0, dy, 0)); T = turned(a)
     box("pouch", q, (w, h, d), "leather", T, 0.008, weights=wts)
@@ -141,18 +139,6 @@ for k in range(4):
 
 
 # --- Bandolier of throwing knives --------------------------------------------
-
-def knife(name, at, d, n, length, w, kind="steel", handle=0.060, **kw):
-    """A slim throwing knife: tip along d, flat side facing n."""
-    d, n = d.normalized(), n.normalized(); s = n.cross(d).normalized()
-    v = [at + s * w, at - s * w, at + n * w * 0.32, at - n * w * 0.32]
-    m = at + d * length * 0.62
-    v += [m + s * w * 1.15, m - s * w * 1.15, m + n * w * 0.30, m - n * w * 0.30, at + d * length]
-    part(name, v, [(0, 2, 6, 4), (2, 1, 5, 6), (1, 3, 7, 5), (3, 0, 4, 7), (4, 6, 8), (6, 5, 8), (5, 7, 8), (7, 4, 8), (0, 3, 1, 2)], kind, smooth_angle=20, **kw)
-    cord(name + "_grip", [at, at - d * handle * 0.5, at - d * handle], w * 0.75, "leather", flat=0.7, out=lambda p: n, sides=8, **kw)
-    cord(name + "_guard", [at - s * w * 1.5, at, at + s * w * 1.5], w * 0.40, "steel", sides=6, **kw)
-    e = at - d * (handle + w * 0.8)
-    cord(name + "_ring", [e + s * math.sin(t) * w * 0.9 + d * math.cos(t) * w * 0.9 for t in [math.tau * i / 10 for i in range(10)]], w * 0.26, "steel", loop=True, sides=5, **kw)
 
 hull = Draped(skip=("tail", "sash", "belt", "pouch", "vial", "rope", "pick", "shirt"))
 def strap(a):           # left shoulder, across the chest, under the right arm and back up

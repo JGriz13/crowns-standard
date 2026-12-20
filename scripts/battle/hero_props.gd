@@ -92,37 +92,3 @@ static func lit_staff(n: Node3D, crystal: Node3D, color: Color, height: float) -
 	l.position = Vector3(0, height, 0)
 	n.add_child(l)
 	return n
-
-
-## Held like a pistol: the grip runs along Y and the bolt flies towards -Z.
-static func crossbow() -> Node3D:
-	var n := Node3D.new()
-	n.set_meta("aim", true)
-	var wood := HeroKit.matte(Color(0.36, 0.22, 0.12), 0.6, 0.8, 8.0)
-	var steel := HeroKit.metal(Color(0.55, 0.57, 0.62), 0.35)
-	_part(n, _tube("xbow_stock", [Vector3(0, 0.02, 0.16), Vector3(0, 0.045, 0.05), Vector3(0, 0.06, -0.1), Vector3(0, 0.065, -0.3), Vector3(0, 0.065, -0.42)], [0.03, 0.022, 0.024, 0.02, 0.016]), wood)
-	_part(n, _tube("xbow_grip", [Vector3(0, -0.07, 0.02), Vector3(0, 0.0, 0.005), Vector3(0, 0.05, 0)], [0.017, 0.016, 0.018]), wood)
-	var pts := []
-	var rad := []
-	for i in 13:
-		var x := (i / 12.0 - 0.5) * 2.0
-		pts.append(Vector3(x * 0.27, 0.07, -0.4 + x * x * 0.14 - pow(absf(x), 6.0) * 0.04))
-		rad.append(lerpf(0.016, 0.006, absf(x)))
-	_part(n, _tube("xbow_bow", pts, rad, 7), steel)
-	_part(n, _tube("xbow_string", [Vector3(-0.265, 0.07, -0.3), Vector3(0, 0.083, -0.13), Vector3(0.265, 0.07, -0.3)], [0.0025, 0.003, 0.0025], 4), HeroKit.matte(Color(0.8, 0.75, 0.6)))
-	_part(n, _tube("xbow_bolt", [Vector3(0, 0.088, -0.13), Vector3(0, 0.088, -0.46), Vector3(0, 0.088, -0.465), Vector3(0, 0.088, -0.52)], [0.005, 0.005, 0.012, 0.0], 6), steel)
-	return n
-
-
-static func quiver(team: Color) -> Node3D:
-	var n := Node3D.new()
-	_part(n, HeroKit.once("quiver", func() -> Mesh: return MeshKit.lathe([Vector2(0.0, -0.24), Vector2(0.045, -0.24), Vector2(0.052, 0.0), Vector2(0.062, 0.2), Vector2(0.05, 0.2)], 14)),
-		HeroKit.matte(Color(0.34, 0.19, 0.1), 0.65, 0.9, 9.0))
-	for i in 7:
-		var a := TAU * i / 7.0
-		var off := Vector3(sin(a), 0, cos(a)) * (0.032 if i > 0 else 0.0)
-		var top := off * 1.15 + Vector3(0, 0.31 + 0.02 * (i % 3), 0)
-		_part(n, _tube("bolt%d" % i, [off, top], [0.005, 0.005], 5), HeroKit.matte(Color(0.6, 0.45, 0.28)))
-		for k in 2:
-			_part(n, HeroKit.once("fletch%d%d" % [i, k], func() -> Mesh: return box(Vector3(0.028, 0.06, 0.003), top - Vector3(0, 0.02, 0), Vector3(0, a + k * PI / 2.0, 0))), HeroKit.matte(team.lightened(0.2)))
-	return n

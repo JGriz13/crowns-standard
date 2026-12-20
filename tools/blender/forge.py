@@ -5,7 +5,7 @@ z = forward, metres, T-pose) and converted when a mesh is made. Parts on one sid
 once on the left and mirrored after baking, so both sides share texture space.
 """
 import bpy, bmesh, math, os, time
-from mathutils import Vector
+from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
 
 V = Vector
@@ -14,8 +14,9 @@ PARTS = []          # [object, group, mirrored]
 APART = ()          # names of parts baked away from the rest, so plates that slide over others keep no smudge
 KINDS = ["steel", "gold", "enamel", "leather", "dark", "mail", "cloth", "thread", "hair", "gem", "wood", "gilt",
          "robe", "starry", "lining", "white", "paper", "potion_r", "potion_g", "glass",
-         "night", "hide", "auburn"]
-CLOTH = {"night", "cloth", "robe", "starry", "lining", "thread", "paper"}
+         "night", "hide", "auburn",
+         "moss", "leaf", "fur", "brown"]
+CLOTH = {"night", "moss", "cloth", "robe", "starry", "lining", "thread", "paper"}
 
 
 def to_b(p): return V((p[0], -p[2], p[1]))
@@ -292,6 +293,24 @@ def box(name, at, size, kind, turn=None, bevel=0.004, **kw):
     return part(name, vs, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)], kind, bevel=bevel, segs=2, **kw)
 
 
+def turned(a):
+    """Rotation that faces outward at this angle round the body."""
+    return Matrix.Rotation(rad(a), 3, "Y")
+
+
+def knife(name, at, d, n, length, w, kind="steel", handle=0.060, **kw):
+    """A slim throwing knife: tip along d, flat side facing n."""
+    d, n = d.normalized(), n.normalized(); s = n.cross(d).normalized()
+    v = [at + s * w, at - s * w, at + n * w * 0.32, at - n * w * 0.32]
+    m = at + d * length * 0.62
+    v += [m + s * w * 1.15, m - s * w * 1.15, m + n * w * 0.30, m - n * w * 0.30, at + d * length]
+    part(name, v, [(0, 2, 6, 4), (2, 1, 5, 6), (1, 3, 7, 5), (3, 0, 4, 7), (4, 6, 8), (6, 5, 8), (5, 7, 8), (7, 4, 8), (0, 3, 1, 2)], kind, smooth_angle=20, **kw)
+    cord(name + "_grip", [at, at - d * handle * 0.5, at - d * handle], w * 0.75, "leather", flat=0.7, out=lambda p: n, sides=8, **kw)
+    cord(name + "_guard", [at - s * w * 1.5, at, at + s * w * 1.5], w * 0.40, "steel", sides=6, **kw)
+    e = at - d * (handle + w * 0.8)
+    cord(name + "_ring", [e + s * math.sin(t) * w * 0.9 + d * math.cos(t) * w * 0.9 for t in [math.tau * i / 10 for i in range(10)]], w * 0.26, "steel", loop=True, sides=5, **kw)
+
+
 class Draped:
     """The parts made so far, seen from outside: where things laid on top should rest."""
     def __init__(self, skip=()):
@@ -450,8 +469,8 @@ def build_material(kind):
         c = N.mix(grime, c, (0.02, 0.01, 0.006))
         rough = N.ramp(fine, 0, 1, 0.5, 0.75)
         depth = 0.0012
-    elif kind == "hide":      # black leather, rubbed brown along the edges
-        c = N.mix(big, (0.020, 0.017, 0.016), (0.052, 0.042, 0.036))
+    elif kind in ("hide", "leaf"):      # black leather, or green-dyed, rubbed brown along the edges
+        c = N.mix(big, *(((0.020, 0.017, 0.016), (0.052, 0.042, 0.036)) if kind == "hide" else ((0.040, 0.052, 0.018), (0.095, 0.100, 0.036))))
         c = N.mix(N.m("MULTIPLY", scratch, 0.35), c, (0.13, 0.09, 0.06))
         c = N.mix(edge, c, (0.24, 0.15, 0.085))
         c = N.mix(grime, c, (0.005, 0.004, 0.004))
@@ -476,11 +495,12 @@ def build_material(kind):
         rough = N.ramp(ring, 0, 1, 0.7, 0.36)
         metal = N.ramp(ring, 0, 0.4, 0.2, 1.0)
         bump, depth = ring, 0.004
-    elif kind in ("cloth", "robe", "starry", "lining", "night"):
+    elif kind in ("cloth", "robe", "starry", "lining", "night", "moss"):
         lo, hi, dark, worn = {
             "cloth": ((0.34, 0.34, 0.34), (0.46, 0.46, 0.46), (0.13, 0.13, 0.13), (0.7, 0.7, 0.7)),       # tinted by team
             "robe": ((0.022, 0.010, 0.080), (0.045, 0.022, 0.140), (0.006, 0.003, 0.022), (0.13, 0.08, 0.30)),
             "starry": ((0.022, 0.010, 0.080), (0.045, 0.022, 0.140), (0.006, 0.003, 0.022), (0.13, 0.08, 0.30)),
+            "moss": ((0.026, 0.046, 0.016), (0.058, 0.090, 0.032), (0.007, 0.012, 0.005), (0.16, 0.19, 0.09)),
             "night": ((0.016, 0.016, 0.021), (0.034, 0.033, 0.041), (0.004, 0.004, 0.006), (0.10, 0.10, 0.12)),
             "lining": ((0.30, 0.25, 0.17), (0.46, 0.39, 0.28), (0.09, 0.07, 0.045), (0.6, 0.53, 0.4))}[kind]
         weave = N.m("ADD", N.m("SINE", N.m("MULTIPLY", Z, 1500.0)), N.m("SINE", N.m("MULTIPLY", X, 1500.0)))
@@ -507,8 +527,8 @@ def build_material(kind):
         c = N.mix(big, (0.30, 0.30, 0.30), (0.62, 0.62, 0.62))
         c = N.mix(N.ramp(ao, 0.8, 0.2), c, (0.07, 0.07, 0.07))
         rough, mask = 0.6, 1.0
-    elif kind in ("white", "auburn"):     # hair
-        lo, hi, dark = {"white": ((0.50, 0.50, 0.52), (0.78, 0.78, 0.80), (0.20, 0.19, 0.20)), "auburn": ((0.10, 0.028, 0.012), (0.24, 0.075, 0.030), (0.02, 0.006, 0.004))}[kind]
+    elif kind in ("white", "auburn", "brown", "fur"):     # hair
+        lo, hi, dark = {"white": ((0.50, 0.50, 0.52), (0.78, 0.78, 0.80), (0.20, 0.19, 0.20)), "brown": ((0.030, 0.015, 0.008), (0.080, 0.042, 0.022), (0.008, 0.004, 0.002)), "fur": ((0.085, 0.055, 0.034), (0.27, 0.19, 0.125), (0.020, 0.012, 0.008)), "auburn": ((0.10, 0.028, 0.012), (0.24, 0.075, 0.030), (0.02, 0.006, 0.004))}[kind]
         c = N.mix(big, lo, hi)
         c = N.mix(N.ramp(ao, 0.75, 0.15), c, dark)
         rough = 0.65
@@ -732,7 +752,7 @@ Quaternius' work is CC0 (public domain): free for any use, credit appreciated. q
 
 def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(0.85, 0.85, 0.9), base=""):
     """Assemble the finished character and save it, textures and all, in the library.
-    worn: [(outfit, [parts], texture or None)]. hold: {group: "r" | "l" | "shield"}, with " reversed" for a blade held point down.
+    worn: [(outfit, [parts], texture or None)]. hold: {group: "r" | "l" | "shield"}, with " reversed" for a blade held point down or " aim" for a crossbow.
     face: dict(sex, above, hands, brows) keeps the base character's head above a height, and its hands; brows is a colour or None."""
     import numpy as np, shutil
     slug = os.path.basename(out)
@@ -800,11 +820,11 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(
             at, bone = e.lerp(w, 0.6) + V((0, 0.06, 0.02)), "lowerarm_l"
             ax = (V((-1, 0, 0)), V((0, 0, 1)), V((0, 1, 0)))
         else:
-            how, _, back = how.partition(" ")
+            how, _, way = how.partition(" ")
             bone = "hand_" + how
             at = sum((tip(b + how) for b in ("index_01_", "middle_01_", "ring_01_", "pinky_01_")), V()) / 4 - V((0, 0.032, 0))
-            out_ = V((1.0 if how == "l" else -1.0, 0, 0)); up_ = V((0, 0, -1 if back else 1))
-            ax = (out_, up_, out_.cross(up_))
+            out_ = V((1.0 if how == "l" else -1.0, 0, 0)); up_ = V((0, 0, -1 if way == "reversed" else 1))
+            ax = (out_, up_, out_.cross(up_)) if way != "aim" else (up_.cross(-out_), up_, -out_)
         for v in o.data.vertices:
             q = to_g(v.co)
             v.co = to_b(at + ax[0] * q.x + ax[1] * q.y + ax[2] * q.z)
@@ -843,7 +863,7 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(
                 bm.to_mesh(o.data); bm.free()
                 for x in o.data.materials[0].node_tree.nodes:
                     if x.type == "TEX_IMAGE" and x.image.colorspace_settings.name == "sRGB":
-                        x.image = bpy.data.images.load(os.path.join(hero_dir, "T_Superhero_%s_Light.png" % face["sex"]))
+                        x.image = bpy.data.images.load(os.path.join(hero_dir, "T_Superhero_%s_%s.png" % (face["sex"], face.get("tone", "Light"))))
             elif o.name.startswith("Eyebrows"):
                 if face["brows"]:
                     m = bpy.data.materials.new("Eyebrows"); m.use_nodes = True
