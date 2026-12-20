@@ -1,7 +1,7 @@
 class_name MeshKit
 extends RefCounted
-## Geometry tools for dressing characters: cutting pieces out of skinned meshes (heads, plate
-## armour) and building new ones (robes, capes, helmets, weapons) that bend with the skeleton.
+## Geometry tools: cutting pieces out of skinned meshes (heads, hands), smoothing them, and building
+## simple new ones.
 ##
 ## Coordinates are the character's rest pose: T-pose, facing +Z, feet at y = 0, about 1.82 tall,
 ## the character's left at +X.
@@ -238,15 +238,6 @@ static func lathe(profile: Array, segs := 24, squash := 1.0, bump := Callable(),
 		var rad: float = pr.x + (bump.call(ang, v) if bump.is_valid() else 0.0)
 		var p := Vector3(sin(ang) * rad, pr.y, cos(ang) * rad * squash)
 		return bend.call(p, v) if bend.is_valid() else p, skin, weigh)
-
-
-## A round tube through points, with a radius at each.
-static func tube(points: Array, radii: Array, segs := 8) -> ArrayMesh:
-	return sheet(segs, points.size() - 1, func(u: float, v: float) -> Vector3:
-		var i := int(round(v * (points.size() - 1)))
-		var dir: Vector3 = (points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]).normalized()
-		var side := dir.cross(Vector3.RIGHT if absf(dir.x) < 0.9 else Vector3.UP).normalized()
-		return points[i] + side.rotated(dir, -u * TAU) * radii[i])
 
 
 class _Builder:

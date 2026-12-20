@@ -18,7 +18,7 @@ random.seed(33)
 forge.APART = ("cloak", "gown", "braid", "mantle", "staff")
 
 HEROES = os.path.join(ROOT, "assets/models/heroes")
-body = Body(HEROES, "Superhero_Female_FullBody", "Female_Ranger", ["Legs", "Boots"])
+body = Body(HEROES, "Superhero_Female_FullBody", "Female_Ranger", ["Boots"])
 L = dict(mirror=True)
 centre = lambda y: V((0, y, -0.015))
 out0 = from_axis(0, -0.015)
@@ -65,19 +65,22 @@ def gown(u, v):
     a = u * math.tau; y = lerp(1.03, 0.175 + 0.012 * math.sin(a * 9), v)
     r = flare(y) - 0.010 + 0.020 * (pleat(a * 7) - 0.4) * smooth(0, 0.4, v)
     return centre(y) + V((math.sin(a) * r, 0, math.cos(a) * r * lerp(0.86, 0.97, v)))
+def gown_w(p):          # gentler than legs(): a full skirt shouldn't split down the middle
+    l = clamp(0.5 + p.x / 0.36); k = smooth(1.02, 0.72, p.y); c = smooth(0.6, 0.3, p.y) * 0.5
+    return {"pelvis": 1 - k, "thigh_l": k * l * (1 - c), "thigh_r": k * (1 - l) * (1 - c), "calf_l": k * l * c, "calf_r": k * (1 - l) * c}
 sway_g = lambda p: 0.16 * smooth(0.9, 0.2, p.y)
-surface("gown", gown, 112, 30, "cloth", closed=True, out=out0, weights=legs, smooth_angle=80, sway=sway_g, kind_at=lambda u, v: "thread" if 0.925 < v < 0.965 or 0.895 < v < 0.907 else "cloth")
+surface("gown", gown, 112, 30, "cloth", closed=True, out=out0, weights=gown_w, smooth_angle=80, sway=sway_g, kind_at=lambda u, v: "thread" if 0.925 < v < 0.965 or 0.895 < v < 0.907 else "cloth")
 tiers = {k: Leaves("gown_" + k, k) for k in ("leafg", "leafd", "leafo")}
-for j in range(6):
-    y = 0.395 + j * 0.118; n_ = 25 - j * 2
+for j in range(8):
+    y = 0.370 + j * 0.089; n_ = 38 - j * 2
     for i in range(n_):
         a = 360 * (i + 0.5 * (j % 2)) / n_ + rnd(-3, 3); n = around_y(a)
         r = flare(y) + 0.010
         p = centre(y) + V((n.x * r, 0, n.z * r * lerp(0.86, 0.97, clamp((1.03 - y) / 0.85))))
         slope = (flare(y - 0.1) - flare(y)) / 0.1
         k = random.choices(("leafg", "leafd", "leafo"), (5, 4, 1.6 if j < 2 else 0.6))[0]
-        tiers[k].add(p, V((rnd(-0.12, 0.12), -1, 0)) + n * (slope + 0.10), n, rnd(0.165, 0.205), rnd(0.036, 0.044), 0.05)
-for t in tiers.values(): t.done(weights=legs, sway=sway_g)
+        tiers[k].add(p, V((rnd(-0.12, 0.12), -1, 0)) + n * (slope + 0.10), n, rnd(0.150, 0.190), rnd(0.026, 0.032), 0.05)
+for t in tiers.values(): t.done(weights=gown_w, sway=sway_g)
 
 
 # --- Vines: belt, arms, shins ---------------------------------------------------------
@@ -130,6 +133,8 @@ surface("armbark", plate_, 27, 16, "bark", out=off_arm, thick=0.005, weights={"l
 legfit = body.outside(0.105)
 leg_at = lambda y: V((0.111, y, -0.045)); off_leg = from_axis(0.111, -0.045)
 CALF = {"calf_l": 1.0}
+fitted("legging", lambda v, a: leg_at(lerp(0.40, 0.90, v)), around_y, 0, 360, 24, 14, lambda v, a: 0.002, legfit, "moss", closed=True, blur=1,
+       weights=lambda p: {"thigh_l": smooth(0.49, 0.59, p.y) * (1 - 0.5 * smooth(0.86, 0.94, p.y)), "calf_l": 1 - smooth(0.49, 0.59, p.y), "pelvis": 0.5 * smooth(0.86, 0.94, p.y)}, **L)
 shin = Leaves("shin_leaf", "leafd")
 for j in range(5):
     for i in range(7):
@@ -144,13 +149,14 @@ for y in (0.16, 0.29, 0.41):
 
 def flower(name, at, n, r, w, **kw):
     """Five team-coloured petals round a gold heart."""
+    r *= 1.3
     n = n.normalized(); e = n.cross(V((0.3, 0.9, 0.2))).normalized(); f = n.cross(e)
     vs, fs = [], []
     for k in range(5):
         t = math.tau * k / 5; d = e * math.cos(t) + f * math.sin(t); s = n.cross(d); b = len(vs)
         vs += [at + d * r * 0.12, at + d * r * 0.55 + s * r * 0.40 + n * r * 0.22, at + d * r * 1.0 + s * r * 0.20 + n * r * 0.26, at + d * r * 0.92 + n * r * 0.20, at + d * r * 1.0 - s * r * 0.20 + n * r * 0.26, at + d * r * 0.55 - s * r * 0.40 + n * r * 0.22, at + d * r * 0.5 + n * r * 0.06]
         fs += [(b + i, b + (i + 1) % 6, b + 6) for i in range(6)]
-    part(name, vs, fs, "cloth", weights=w, smooth_angle=80, **kw)
+    part(name, vs, fs, "petal", weights=w, smooth_angle=80, **kw)
     lathe(name + "_heart", at + n * r * 0.05, n, [(r * 0.22, 0), (r * 0.24, r * 0.12), (r * 0.12, r * 0.22), (0, r * 0.24)], "gilt", sides=8, weights=w, **kw)
 
 def mushroom(name, at, up, h, r, w, **kw):
@@ -201,29 +207,19 @@ def hem(u, v):
     e = min(min(u, 1 - u) * 0.72, 1 - v)
     return "leafd" if e < 0.020 else "thread" if 0.052 < e < 0.066 else "cloth"
 surface("cloak", cloak, 91, 48, "cloth", out=lambda p: V((0, 0, -1)), thick=0.005, weights=cloak_w, smooth_angle=80, sway=sway_c, kind_at=hem)
-# Embroidered vines climbing from the hem.
-for k in range(7):
-    u0 = 0.14 + k * 0.12; ln = 0.30 + 0.14 * (k % 2)
-    path = [cloak(u0 + 0.016 * math.sin(t * 9 + k), 0.90 - t * ln) + V((0, 0, -0.0015)) for t in [i / 22 for i in range(23)]]
-    cord("cloak_vine", path, lambda t: 0.0032 * (1 - 0.6 * t), "thread", sides=5, weights=cloak_w, sway=sway_c)
-    sew = Leaves("cloak_leaf", "thread")
-    for i in range(2, 22, 3):
-        sew.add(path[i] + V((0, 0, -0.001)), V(((-1 if i % 2 else 1), 0.6, -0.05)), V((0, 0, -1)), 0.036, 0.012, 0.0)
-    sew.done(weights=cloak_w, sway=sway_c)
-
 def mantle_w(p):
     k = clamp((abs(p.x) - 0.085) / 0.11) * 0.75
     return {"spine_03": 1 - k, ("upperarm_l" if p.x > 0 else "upperarm_r"): k}
 def mantle_at(a, v):
     n = around_y(a); r = lerp(0.082, 0.198, v)
     return V((n.x * r, lerp(1.478, 1.405, v ** 1.4), n.z * r * 0.74 - 0.034))
-surface("mantle_bed", lambda u, v: mantle_at(u * 360, v), 48, 6, "leafd", closed=True, out=lambda p: V((p.x, 0.4, p.z + 0.034)), weights=mantle_w, smooth_angle=80)
+surface("mantle_bed", lambda u, v: mantle_at(u * 360, v), 48, 6, "mossy", closed=True, out=lambda p: V((p.x, 0.4, p.z + 0.034)), weights=mantle_w, smooth_angle=80)
 man = {k: Leaves("mantle_" + k, k) for k in ("leafg", "leafd", "leafo")}
 for j, (v, num, ln, wd) in enumerate(((1.0, 26, 0.120, 0.034), (0.78, 24, 0.105, 0.031), (0.52, 20, 0.088, 0.027), (0.26, 16, 0.068, 0.022))):
     for i in range(num):
         a = 360 * (i + 0.5 * (j % 2)) / num + rnd(-5, 5); n = around_y(a); p = mantle_at(a, v)
         wide = 1 + 0.35 * abs(n.x)
-        random.choices((man["leafg"], man["leafd"], man["leafo"]), (5, 3, 1))[0].add(p + V((0, 0.004 * j, 0)), n + V((rnd(-0.2, 0.2), lerp(-0.55, -0.15, abs(n.x)) + 0.1 * j, rnd(-0.2, 0.2))), V((n.x * 0.5, 1, n.z * 0.5)), ln * wide * rnd(0.9, 1.1), wd, 0.45)
+        random.choices((man["leafg"], man["leafd"], man["leafo"]), (6, 3, 1))[0].add(p + V((0, 0.004 * j, 0)), n + V((rnd(-0.2, 0.2), lerp(-0.55, -0.15, abs(n.x)) + 0.1 * j, rnd(-0.2, 0.2))), V((n.x * 0.5, 1, n.z * 0.5)), ln * wide * rnd(0.9, 1.1), wd, 0.45)
 for m in man.values(): m.done(weights=mantle_w)
 for i in range(240):     # moss between the leaves
     a = rnd(0, 360); v = random.random(); n = around_y(a); p = mantle_at(a, v)
@@ -242,12 +238,12 @@ lathe("mantle_gem", V((0, 1.400, 0.120)), V((0, 0.25, 1)), [(0.014, 0), (0.012, 
 def hair_w(p):
     k = smooth(1.46, 1.58, p.y)
     return {"spine_03": 1 - k, "Head": k}
-SC = V((0, 1.652, -0.004)); SR = V((0.0825, 0.126, 0.118))
+SC = V((0, 1.652, -0.010)); SR = V((0.0840, 0.126, 0.1290))
 def scalp(side_, phi, zeta, lift=0.0):      # side -1/1, phi from the parting down, zeta front to back
     h = math.sqrt(max(0.0, 1 - zeta * zeta))
     d = V((side_ * math.sin(rad(phi)) * h, math.cos(rad(phi)) * h, zeta))
     return SC + V((d.x * (SR.x + lift), d.y * (SR.y + lift), d.z * (SR.z + lift)))
-def hairline(zeta): return 118 if zeta < 0.10 else lerp(118, 34, smooth(0.10, 0.74, zeta))
+def hairline(zeta): return 118 if zeta < 0.10 else lerp(118, 47, smooth(0.10, 0.74, zeta))
 for s in (-1, 1):
     surface("hair_core", lambda u, v: scalp(s, hairline(lerp(0.74, -0.985, u)) * v, lerp(0.74, -0.985, u), -0.003), 22, 9, "auburn", out=lambda p: p - SC, weights=HEAD, smooth_angle=80)
 for i in range(330):
@@ -266,7 +262,7 @@ for i in range(150):     # loose hair down the back, over the cloak
 surface("hair_backcore", lambda u, v: V(((u - 0.5) * 2 * lerp(0.070, 0.105, v), lerp(1.640, 1.285, v), lerp(-0.095, -0.215, v) - 0.030 * math.sin(math.pi * min(1, v * 1.3)) + 0.03 * ((u - 0.5) * 2) ** 2)), 13, 12, "auburn", out=lambda p: V((0, 0, -1)), weights=hair_w, smooth_angle=80)
 # A braid over each shoulder, bound with vine and flowers.
 front = Draped(skip=("cloak", "gown", "hair", "armvine", "arm_leaf"))
-axis = spline([V((0.070, 1.625, 0.000)), V((0.088, 1.545, 0.040)), V((0.092, 1.470, 0.088)), V((0.084, 1.400, 0.140)), V((0.078, 1.300, 0.165)), V((0.074, 1.200, 0.150)), V((0.070, 1.110, 0.140))], 70)
+axis = spline([V((0.070, 1.625, 0.000)), V((0.088, 1.545, 0.040)), V((0.092, 1.470, 0.088)), V((0.084, 1.400, 0.140)), V((0.078, 1.300, 0.165)), V((0.076, 1.240, 0.168)), V((0.074, 1.180, 0.168))], 70)
 for i, p in enumerate(axis):
     if p.y < 1.47: p.z = max(p.z, front.front(p.x, p.y) + 0.016)
 for _ in range(6): axis = [axis[0]] + [(axis[i - 1] + axis[i] * 2 + axis[i + 1]) / 4 for i in range(1, 69)] + [axis[-1]]
@@ -327,7 +323,7 @@ for i, r in ((14, 0.017), (27, 0.014)):
 tipf = V(forks[2][2])     # charms on a thread
 cord("antler_thread", [tipf + V((0, -0.006, 0)), tipf + V((0.002, -0.040, 0)), tipf + V((0, -0.075, 0))], 0.0016, "thread", sides=5, weights=HEAD, **L)
 lathe("antler_bead", tipf + V((0, -0.060, 0)), V((0, 1, 0)), [(0, -0.008), (0.007, 0), (0, 0.008)], "gem", sides=8, weights=HEAD, **L)
-fe = Leaves("antler_feather", "cloth"); fe.add(tipf + V((0, -0.074, 0)), V((0.05, -1, 0.1)), V((0.3, 0, 1)), 0.070, 0.011, 0.05); fe.done(weights=HEAD, **L)
+fe = Leaves("antler_feather", "petal"); fe.add(tipf + V((0, -0.074, 0)), V((0.05, -1, 0.1)), V((0.3, 0, 1)), 0.070, 0.011, 0.05); fe.done(weights=HEAD, **L)
 
 
 # --- Living staff (grip at the origin, kept upright by the game) ---------------------------------------
@@ -376,7 +372,7 @@ for i in (50, 22):
 for s in (0, 1):
     b = V((-0.012 + 0.030 * s, -0.004, 0.026)); c0 = shaft(0.90)
     cord("staff_cord", [c0 + b, c0 + b + V((0.004, -0.050 - 0.03 * s, 0.004)), c0 + b + V((0, -0.10 - 0.05 * s, 0))], 0.0020, "thread", sides=5, **ST)
-    fs_ = Leaves("staff_feather", "cloth"); fs_.add(c0 + b + V((0, -0.10 - 0.05 * s, 0)), V((0.05, -1, 0.1)), V((0.2, 0, 1)), 0.085, 0.014, 0.06); fs_.done(**ST)
+    fs_ = Leaves("staff_feather", "petal"); fs_.add(c0 + b + V((0, -0.10 - 0.05 * s, 0)), V((0.05, -1, 0.1)), V((0.2, 0, 1)), 0.085, 0.014, 0.06); fs_.done(**ST)
 
 CR = dict(group="crystal")
 lathe("crystal", hub, V((0.12, 1, 0)), [(0, -0.058), (0.022, -0.030), (0.029, 0.0), (0.024, 0.030), (0, 0.060)], "glass", sides=6, **CR)
@@ -389,6 +385,6 @@ os.makedirs(OUT, exist_ok=True)
 made = finish(body, os.path.join(OUT, "druid"), SIZE, SAMPLES,
        scale={"gown_": 0.9, "gown": 0.65, "shift": 0.3, "mantle": 1.1, "antler": 1.2, "crown": 1.3, "bark": 1.2, "hair_core": 0.4, "hair_backcore": 0.4, "hair": 0.6, "braid": 1.2, "crystal": 0.3, "cloak": 0.85})
 if SIZE >= 2048:
-    shelve(body, "Druid", os.path.join(OUT, "druid"), made, [("Female_Ranger", ["Legs", "Boots"], "T_Ranger_3_BaseColor")],
+    shelve(body, "Druid", os.path.join(OUT, "druid"), made, [("Female_Ranger", ["Boots"], "T_Ranger_3_BaseColor")],
            {"staff": "r", "crystal": "r"}, (0.051, 0.171, 0.890), HEROES, face=dict(sex="Female", above=1.42, hands=0.13, brows=(0.10, 0.03, 0.012), tone="Dark_BaseColor"), glow=(0.15, 1.0, 0.13),
-           base="Head, arms, trousers, boots and skeleton by Quaternius.")
+           base="Head, arms, boots and skeleton by Quaternius.")

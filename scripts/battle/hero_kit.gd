@@ -1,13 +1,10 @@
 class_name HeroKit
 extends RefCounted
-## Wardrobe department: dresses each class from the CC0 Quaternius outfits and base characters
-## (see assets/CREDITS.md) plus armour, cloth, hats and weapons built here with MeshKit.
-## Built pieces are cached, so only the first unit of each class costs anything.
+## Wardrobe department: dresses each class in gear made by tools/blender, worn over parts of the CC0
+## Quaternius outfits and base characters (see assets/CREDITS.md). Pieces are cached, so only the
+## first unit of each class costs anything.
 
 const DIR := "res://assets/models/heroes/"
-const PROPS := "res://assets/models/props/"
-const GOLD := Color(0.95, 0.72, 0.3)
-const TRIM := Color(0.92, 0.74, 0.35)
 
 static var _cache := {}
 static var _anims: AnimationLibrary
@@ -36,22 +33,6 @@ static func once(key: String, make: Callable) -> Variant:
 
 # --- Materials ------------------------------------------------------------
 
-static func metal(color: Color, rough := 0.35) -> StandardMaterial3D:
-	return once("metal%s%.2f" % [color.to_html(), rough], func() -> StandardMaterial3D:
-		var m := StandardMaterial3D.new()
-		m.albedo_color = color
-		m.metallic = 0.85
-		m.roughness = rough
-		m.roughness_texture = grain(0.02, 31, Color(0.55, 0.55, 0.55), Color.WHITE)
-		m.normal_enabled = true
-		m.normal_texture = grain_normal(0.03, 32)
-		m.normal_scale = 0.25
-		m.uv1_triplanar = true
-		m.uv1_scale = Vector3.ONE * 3.0
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		return m)
-
-
 static func matte(color: Color, rough := 0.8, bump := 0.5, scale := 6.0) -> StandardMaterial3D:
 	return once("matte%s%.2f%.2f%.1f" % [color.to_html(), rough, bump, scale], func() -> StandardMaterial3D:
 		var m := StandardMaterial3D.new()
@@ -75,20 +56,6 @@ static func glow(color: Color, energy := 3.0) -> StandardMaterial3D:
 		m.emission = color
 		m.emission_energy_multiplier = energy
 		m.roughness = 0.1
-		return m)
-
-
-static func cloth(color: Color, trim_color := TRIM, trim := 0.05, emblem := false, sway := 0.03, closed := false) -> ShaderMaterial:
-	return once("cloth%s%s%.3f%s%.3f%s" % [color.to_html(), trim_color.to_html(), trim, emblem, sway, closed], func() -> ShaderMaterial:
-		var m := ShaderMaterial.new()
-		m.shader = load("res://assets/shaders/cloth.gdshader")
-		m.set_shader_parameter("color", color)
-		m.set_shader_parameter("trim_color", trim_color)
-		m.set_shader_parameter("trim", trim)
-		m.set_shader_parameter("emblem", 1.0 if emblem else 0.0)
-		m.set_shader_parameter("sway", sway)
-		m.set_shader_parameter("sides", 0.0 if closed else 1.0)
-		m.set_shader_parameter("weave", grain_normal(0.09, 35))
 		return m)
 
 
@@ -143,7 +110,7 @@ static func _paladin(h: HeroFigure) -> void:
 
 static func _wizard(h: HeroFigure) -> void:
 	h.base("Male_Peasant", "T_Peasant_BaseColor", ["Feet"])
-	h.head("Light", [])
+	h.head("Light", Color.WHITE)
 	h.hands("Light")
 	var gear := h.forged("wizard")
 	h.hold(HeroProps.lit_staff(gear["staff"], gear["crystal"], Color(0.65, 0.4, 1.0), 0.75), "r")
@@ -151,7 +118,7 @@ static func _wizard(h: HeroFigure) -> void:
 
 static func _rogue(h: HeroFigure) -> void:
 	h.base("Female_Ranger", "T_Ranger_2_BaseColor", ["Legs", "Arms", "Boots"])
-	h.head("Light", [], Color(0.34, 0.16, 0.1), true)
+	h.head("Light", Color(0.34, 0.16, 0.1), true)
 	var gear := h.forged("rogue")
 	h.hold(gear["dagger"], "r")
 	h.hold(gear["dirk"], "l", true)
@@ -159,18 +126,15 @@ static func _rogue(h: HeroFigure) -> void:
 
 static func _ranger(h: HeroFigure) -> void:
 	h.base("Male_Ranger", "T_Ranger_BaseColor", ["Legs", "Arms", "Boots"])
-	h.head("Dark", [], Color(0.24, 0.15, 0.1), true)
+	h.head("Dark", Color(0.24, 0.15, 0.1), true)
 	var gear := h.forged("ranger")
 	gear["crossbow"].set_meta("aim", true)
 	h.hold(gear["crossbow"], "r")
 
 
 static func _druid(h: HeroFigure) -> void:
-	h.base("Female_Ranger", "T_Ranger_3_BaseColor", ["Arms", "Arms_Bracer", "Body", "Body_Belts", "Boots", "Legs"])
-	h.head("Dark", ["Hair_Long"], Color(0.45, 0.2, 0.1))
-	h.cape(h.team, 0.2, 0.2)
-	h.skirt("leafskirt", cloth(Color(0.26, 0.36, 0.16), Color(0.5, 0.42, 0.2), 0.05, false, 0.02, true), 1.02, 0.5, 0.17, 0.25, 0.015, 7)
-	h.leaves()
-	h.head_piece(once("antlers", HeroProps.antlers), {"bone": matte(Color(0.85, 0.78, 0.62), 0.6, 0.8, 10.0), "vine": matte(Color(0.22, 0.36, 0.14))})
-	h.hold(HeroProps.staff(Color(0.45, 1.0, 0.4), true), "r")
-	h.hip(PROPS + "Pouch_Large.gltf", Vector3(0.17, 0.92, 0.0), Vector3(0, -1.4, 0), 0.62)
+	h.base("Female_Ranger", "T_Ranger_3_BaseColor", ["Boots"])
+	h.head("Dark", Color(0.45, 0.2, 0.1), true)
+	h.hands("Dark", 0.13)
+	var gear := h.forged("druid")
+	h.hold(HeroProps.lit_staff(gear["staff"], gear["crystal"], Color(0.45, 1.0, 0.4), 0.745), "r")

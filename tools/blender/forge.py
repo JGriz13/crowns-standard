@@ -15,8 +15,9 @@ APART = ()          # names of parts baked away from the rest, so plates that sl
 KINDS = ["steel", "gold", "enamel", "leather", "dark", "mail", "cloth", "thread", "hair", "gem", "wood", "gilt",
          "robe", "starry", "lining", "white", "paper", "potion_r", "potion_g", "glass",
          "night", "hide", "auburn",
-         "moss", "leaf", "fur", "brown"]
-CLOTH = {"night", "moss", "cloth", "robe", "starry", "lining", "thread", "paper"}
+         "moss", "leaf", "fur", "brown",
+         "bark", "bone", "vine", "mossy", "leafg", "leafd", "leafo", "rib", "petal"]
+CLOTH = {"night", "moss", "cloth", "robe", "starry", "lining", "thread", "paper", "leafg", "leafd", "leafo"}
 
 
 def to_b(p): return V((p[0], -p[2], p[1]))
@@ -298,6 +299,50 @@ def turned(a):
     return Matrix.Rotation(rad(a), 3, "Y")
 
 
+def spline(points, n):
+    """A smooth curve through the points, as n positions."""
+    m, out = len(points) - 1, []
+    for k in range(n):
+        t = k / (n - 1) * m; i = min(m - 1, int(t)); t -= i
+        a, b, c, d = (points[max(0, min(m, i + j))] for j in (-1, 0, 1, 2))
+        out.append((b * 2 + (c - a) * t + (a * 2 - b * 5 + c * 4 - d) * t * t + (b * 3 - a - c * 3 + d) * t ** 3) * 0.5)
+    return out
+
+
+class Leaves:
+    """Many leaves gathered into one part, so hundreds cost no more than one."""
+    def __init__(self, name, kind):
+        self.name, self.kind, self.vs, self.fs, self.ribs = name, kind, [], [], []
+
+    def add(self, root, along, normal, length, width, droop=0.15):
+        d = along.normalized(); s = normal.cross(d)
+        s = s.normalized() if s.length > 1e-4 else V((1, 0, 0))
+        n = d.cross(s)
+        k = len(self.vs); rows = 7
+        for j in range(rows):
+            t = j / (rows - 1)
+            w = width * math.sin(math.pi * min(1.0, 0.10 + t * 0.90) ** 0.75) * (1 - 0.25 * t) + 0.0006
+            mid = root + d * length * t + n * length * (0.06 * math.sin(math.pi * t) - droop * t * t)
+            for x in (-1, -0.5, 0, 0.5, 1):         # folded along the midrib, edges slightly raised
+                self.vs.append(mid + s * x * w + n * w * (0.34 * abs(x) ** 1.4 + 0.05 * math.sin(j * 2.4 + x * 2)))
+        self.fs += [tuple(k + q for q in f) for f in grid_faces(5, rows, False)]
+        if length > 0.055 and self.kind.startswith("leaf"):         # a pale midrib with side veins
+            mid = [self.vs[k + 5 * j + 2] + n * 0.0012 for j in range(rows)]
+            w = width * 0.055
+            for j in range(rows - 2):
+                self.ribs.append([mid[j] - s * w, mid[j] + s * w, mid[j + 1] + s * w * 0.8, mid[j + 1] - s * w * 0.8])
+            for j in (1, 2, 3, 4):
+                for e in (0, 4):
+                    q = mid[j].lerp(self.vs[k + 5 * (j + 1) + e] + n * 0.0016, 0.72)
+                    self.ribs.append([mid[j], mid[j] + d * w * 1.6, q + d * w * 0.5, q])
+
+    def done(self, **kw):
+        if self.vs:
+            part(self.name, self.vs, self.fs, self.kind, smooth_angle=80, **kw)
+        if self.ribs:
+            part(self.name + "_rib", [p for r in self.ribs for p in r], [tuple(range(i * 4, i * 4 + 4)) for i in range(len(self.ribs))], "rib", **kw)
+
+
 def knife(name, at, d, n, length, w, kind="steel", handle=0.060, **kw):
     """A slim throwing knife: tip along d, flat side facing n."""
     d, n = d.normalized(), n.normalized(); s = n.cross(d).normalized()
@@ -476,6 +521,38 @@ def build_material(kind):
         c = N.mix(grime, c, (0.005, 0.004, 0.004))
         rough = N.ramp(fine, 0, 1, 0.38, 0.62)
         depth = 0.0012
+    elif kind in ("leafg", "leafd", "leafo"):     # living leaves: fresh, dark, autumn
+        lo, hi, dark = {"leafg": ((0.060, 0.130, 0.018), (0.150, 0.240, 0.040), (0.012, 0.030, 0.006)), "leafd": ((0.036, 0.098, 0.024), (0.090, 0.175, 0.042), (0.012, 0.034, 0.009)),
+                        "leafo": ((0.30, 0.095, 0.015), (0.56, 0.26, 0.045), (0.07, 0.018, 0.005))}[kind]
+        c = N.mix(big, lo, hi)
+        c = N.mix(N.ramp(fine, 0.55, 0.85, 0.0, 0.5), c, hi)
+        c = N.mix(N.ramp(ao, 0.55, 0.05), c, dark)
+        rough = N.ramp(fine, 0, 1, 0.55, 0.75)
+        depth = 0.0012
+    elif kind == "rib":       # leaf veins
+        c, rough = (0.25, 0.32, 0.09), 0.6
+    elif kind == "petal":     # flowers in team colour, paler at the edge
+        c = N.mix(big, (0.62, 0.62, 0.62), (0.85, 0.85, 0.85))
+        c = N.mix(N.ramp(ao, 0.6, 0.1), c, (0.25, 0.25, 0.25))
+        rough, mask = 0.6, 1.0
+    elif kind == "vine":
+        c = N.mix(big, (0.050, 0.075, 0.018), (0.110, 0.130, 0.035))
+        c = N.mix(grime, c, (0.012, 0.014, 0.005))
+        rough = 0.6
+    elif kind == "bone":      # antler: pale at the tips and edges, brown in the grooves
+        grain = N.noise(N.n("VectorMath", {0: pos, 1: (170.0, 170.0, 22.0)}, operation="MULTIPLY"), 1.0, 3.0)
+        c = N.mix(N.ramp(grain, 0.35, 0.65), (0.25, 0.155, 0.080), (0.66, 0.54, 0.38))
+        c = N.mix(N.ramp(ao, 0.7, 0.2), c, (0.09, 0.05, 0.025))
+        rough = 0.55
+        bump, depth = grain, 0.0015
+    elif kind == "bark":      # furrowed bark with moss in the hollows
+        grain = N.noise(N.n("VectorMath", {0: pos, 1: (95.0, 95.0, 14.0)}, operation="MULTIPLY"), 1.0, 6.0)
+        furrow = N.ramp(grain, 0.32, 0.62)
+        c = N.mix(furrow, (0.030, 0.017, 0.009), (0.170, 0.105, 0.058))
+        c = N.mix(N.m("MULTIPLY", N.ramp(big, 0.55, 0.85), N.ramp(furrow, 0.9, 0.2)), c, (0.070, 0.110, 0.020))
+        c = N.mix(edge, c, (0.30, 0.20, 0.12))
+        rough = 0.85
+        bump, depth = furrow, 0.006
     elif kind == "wood":
         grain = N.noise(N.n("VectorMath", {0: pos, 1: (60.0, 60.0, 5.0)}, operation="MULTIPLY"), 1.0)
         c = N.mix(N.ramp(grain, 0.3, 0.7), (0.07, 0.035, 0.016), (0.2, 0.11, 0.05))
@@ -527,8 +604,8 @@ def build_material(kind):
         c = N.mix(big, (0.30, 0.30, 0.30), (0.62, 0.62, 0.62))
         c = N.mix(N.ramp(ao, 0.8, 0.2), c, (0.07, 0.07, 0.07))
         rough, mask = 0.6, 1.0
-    elif kind in ("white", "auburn", "brown", "fur"):     # hair
-        lo, hi, dark = {"white": ((0.50, 0.50, 0.52), (0.78, 0.78, 0.80), (0.20, 0.19, 0.20)), "brown": ((0.030, 0.015, 0.008), (0.080, 0.042, 0.022), (0.008, 0.004, 0.002)), "fur": ((0.085, 0.055, 0.034), (0.27, 0.19, 0.125), (0.020, 0.012, 0.008)), "auburn": ((0.10, 0.028, 0.012), (0.24, 0.075, 0.030), (0.02, 0.006, 0.004))}[kind]
+    elif kind in ("white", "auburn", "brown", "fur", "mossy"):     # hair
+        lo, hi, dark = {"white": ((0.50, 0.50, 0.52), (0.78, 0.78, 0.80), (0.20, 0.19, 0.20)), "mossy": ((0.045, 0.085, 0.012), (0.13, 0.20, 0.035), (0.010, 0.020, 0.004)), "brown": ((0.030, 0.015, 0.008), (0.080, 0.042, 0.022), (0.008, 0.004, 0.002)), "fur": ((0.085, 0.055, 0.034), (0.27, 0.19, 0.125), (0.020, 0.012, 0.008)), "auburn": ((0.10, 0.028, 0.012), (0.24, 0.075, 0.030), (0.02, 0.006, 0.004))}[kind]
         c = N.mix(big, lo, hi)
         c = N.mix(N.ramp(ao, 0.75, 0.15), c, dark)
         rough = 0.65
@@ -750,10 +827,10 @@ Quaternius' work is CC0 (public domain): free for any use, credit appreciated. q
 """
 
 
-def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(0.85, 0.85, 0.9), base=""):
+def shelve(body, name, out, made, worn, hold, team, hero_dir, face=None, glow=(0.38, 0.13, 1.0), base=""):
     """Assemble the finished character and save it, textures and all, in the library.
     worn: [(outfit, [parts], texture or None)]. hold: {group: "r" | "l" | "shield"}, with " reversed" for a blade held point down or " aim" for a crossbow.
-    face: dict(sex, above, hands, brows) keeps the base character's head above a height, and its hands; brows is a colour or None."""
+    face: dict(sex, above, hands, brows) keeps the base character's head above a height, and its hands (or, given a distance, its arms from there out); brows is a colour or None."""
     import numpy as np, shutil
     slug = os.path.basename(out)
     home = os.path.join(LIBRARY, name)
@@ -794,9 +871,9 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(
         nm = t.nodes.new("ShaderNodeNormalMap"); L(img(nor).outputs[0], nm.inputs["Color"]); L(nm.outputs[0], bs.inputs["Normal"])
         return m
     gear, live = surface_material("Gear", False), surface_material("Gear (team colour)", True)
-    glow = bpy.data.materials.new("Glow"); glow.use_nodes = True
-    g = next(x for x in glow.node_tree.nodes if x.type == "BSDF_PRINCIPLED")
-    g.inputs["Base Color"].default_value = g.inputs["Emission Color"].default_value = (0.38, 0.13, 1.0, 1)
+    shine = bpy.data.materials.new("Glow"); shine.use_nodes = True
+    g = next(x for x in shine.node_tree.nodes if x.type == "BSDF_PRINCIPLED")
+    g.inputs["Base Color"].default_value = g.inputs["Emission Color"].default_value = tuple(glow) + (1,)
     g.inputs["Emission Strength"].default_value = 3.0
 
     # Everything not part of the result goes: the raw joined mesh, leftovers from the body file.
@@ -807,7 +884,7 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(
     tip = lambda b: to_g(body.arm.data.bones[b].head_local)
     for group, o in made.items():
         o.data.materials.clear()
-        o.data.materials.append(glow if group == "crystal" else gear)
+        o.data.materials.append(shine if group == "crystal" else gear)
         everything.append(o)
         if group == "body":
             o.name = "Gear"
@@ -859,7 +936,7 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(
             if o.name.lower().startswith("superhero"):
                 o.name = "Head and hands" if face["hands"] else "Head"
                 bm = bmesh.new(); bm.from_mesh(o.data)
-                bmesh.ops.delete(bm, geom=[v for v in bm.verts if not (v.co.z > face["above"] and abs(v.co.x) < 0.13) and not (face["hands"] and abs(v.co.x) > 0.58)], context="VERTS")
+                bmesh.ops.delete(bm, geom=[v for v in bm.verts if not (v.co.z > face["above"] and abs(v.co.x) < 0.13) and not (face["hands"] and v.co.z > 1.2 and abs(v.co.x) > (0.58 if face["hands"] is True else face["hands"]))], context="VERTS")
                 bm.to_mesh(o.data); bm.free()
                 for x in o.data.materials[0].node_tree.nodes:
                     if x.type == "TEX_IMAGE" and x.image.colorspace_settings.name == "sRGB":

@@ -10,7 +10,7 @@ All third-party art is CC0 (public domain); credit is appreciated, not required.
 
 **Poly Haven** (polyhaven.com): photoscanned ground and cliff textures: `assets/textures/ground/`
 
-Made for this game in Blender (`tools/blender`): the Paladin's armour, helm, sword, shield and cape; the Wizard's robes, hat, beard, book and staff; the Rogue's leathers, hood, cloak and blades; the Ranger's armour, cloak, quiver and crossbow.
+Made for this game in Blender (`tools/blender`): the Paladin's armour, helm, sword, shield and cape; the Wizard's robes, hat, beard, book and staff; the Rogue's leathers, hood, cloak and blades; the Ranger's armour, cloak, quiver and crossbow; the Druid's gown, antlers, hair and staff.
 
-Made for this game in code: robes, capes, helmets, hats, weapons, shield, ruins, fur,
+Made for this game in code: ruins, the wolf's fur,
 water, ice, lava and spell effects (`scripts/battle/mesh_kit.gd`, `hero_*.gd`, `terrain_view.gd`, `assets/shaders/`).

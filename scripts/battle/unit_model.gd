@@ -17,7 +17,7 @@ const CLIPS := {
 	"rogue": {"idle": "Sword_Idle", "walk": "Sprint", "stab": "Sword_Regular_B", "sneak_attack": "Sword_Regular_A",
 		"vanish": "Roll", "sneak": "Crouch_Idle"},
 	"ranger": {"idle": "Pistol_Idle", "walk": "Jog_Fwd", "shoot": "Pistol_Shoot", "volley": "Pistol_Shoot", "fog_cloud": "OverhandThrow"},
-	"druid": {"idle": "Idle", "walk": "Jog_Fwd", "thorn_lash": "Spell_Simple_Shoot", "entangle": "Spell_Simple_Enter",
+	"druid": {"idle": "Idle", "walk": "Walk", "thorn_lash": "Spell_Simple_Shoot", "entangle": "Spell_Simple_Enter",
 		"summon_wolves": "Spell_Simple_Enter"},
 }
 const COMMON := {"hit": "Hit_Chest", "block": "Hit_Head", "death": "Death01", "cheer": "Dance", "melee": "Sword_Attack", "cast": "Spell_Simple_Shoot"}
