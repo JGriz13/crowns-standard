@@ -7,6 +7,7 @@ const DISTANCE := 40.0
 const PAN_SPEED := 1.2  # in camera-size units per second
 
 var camera: Camera3D
+var rim: DirectionalLight3D
 var _yaw := 45.0
 
 
@@ -20,6 +21,15 @@ func _ready() -> void:
 	camera.rotation_degrees = Vector3(-PITCH, 0, 0)
 	camera.position = Vector3(0, sin(deg_to_rad(PITCH)), cos(deg_to_rad(PITCH))) * DISTANCE
 	rotation_degrees.y = _yaw
+	# The edge light: always behind the figures as seen from here, so they stand out from the ground.
+	# It reaches nothing but the figures.
+	rim = DirectionalLight3D.new()
+	rim.light_cull_mask = UnitModel.RIM_LAYER
+	rim.light_energy = 1.5  # set per land when a map loads
+	rim.light_specular = 0.6
+	rim.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	add_child(rim)
+	rim.basis = Basis.looking_at(Vector3(0.40, -0.55, 1.0))
 
 
 func _process(delta: float) -> void:

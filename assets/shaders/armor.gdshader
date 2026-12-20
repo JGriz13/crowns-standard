@@ -12,7 +12,11 @@ uniform sampler2D orm_map : hint_default_white, filter_linear_mipmap_anisotropic
 uniform sampler2D mask_map : hint_default_black, filter_linear_mipmap_anisotropic;
 uniform sampler2D normal_map : hint_normal, filter_linear_mipmap_anisotropic;
 
+uniform float snow = 0.0;         // settles on anything facing up
+varying float up;
+
 void vertex() {
+	up = (MODEL_MATRIX * vec4(NORMAL, 0.0)).y;
 	float k = COLOR.r * 0.06;
 	VERTEX.z += sin(TIME * 1.7 + VERTEX.x * 7.0 + VERTEX.y * 3.0) * k;
 	VERTEX.x += sin(TIME * 1.1 + VERTEX.y * 4.0) * k * 0.4;
@@ -32,5 +36,7 @@ void fragment() {
 	METALLIC = orm.b;
 	NORMAL_MAP = texture(normal_map, UV).rgb;
 	ALBEDO *= mix(1.0, 0.55, ghost);
+	float drift = snow * smoothstep(0.55, 0.85, up + (base.r - 0.4) * 0.5);
+	ALBEDO = mix(ALBEDO, vec3(0.86, 0.9, 0.96), drift);
 	EMISSION = team.rgb * ghost * 0.7 * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
 }

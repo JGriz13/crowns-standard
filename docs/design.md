@@ -63,6 +63,8 @@ playable yet.
 | Shallow Water | 2 | Low ground |
 | Rough ground | 2 | Slow going, no cover |
 | Deep water / lava | — | Impassable, but you can see and shoot across it |
+| Low wall | — | Impassable, but you can see and shoot over it. Units just behind it get cover, unless the attacker stands higher than the wall |
+| Bridge | 1 | Ordinary ground over a river |
 | Burning | 1 | 3 damage at the start of each round to a unit standing in it; burns out to grass after 2 rounds |
 
 **Elevation:** climbing costs +1 Movement per level. Ranged attacks and spells from higher ground deal
@@ -70,31 +72,37 @@ playable yet.
 higher than its attacker gets +1 Armor against that attack (melee included).
 
 **Line of sight:** ranged attacks and spells (including heals, shields and area blasts, aimed at
-their centre) need a clear line from the caster: boulders block it, forests and hills don't.
+their centre) need a clear line from the caster: boulders, standing stones and towers block it;
+forests, walls and hills don't.
 Melee and adjacent targets never need it. Magic Missile ignores armor, so it also ignores cover
 and high-ground armor.
 
 ## Art direction
 Real 3D viewed through an orthographic isometric camera. This gives true high and low ground and
-lets the camera rotate in 90° steps. Heroes have realistic proportions: CC0 Quaternius outfits
-and animations, dressed with plate, robes, capes, hats and weapons made in code (`hero_kit.gd`,
-`hero_figure.gd`, `hero_props.gd`, `mesh_kit.gd`). Team colour is on the cloth, the shield and the base
-ring. `terrain_view.gd` draws each land as one continuous landscape with photoscanned ground.
+lets the camera rotate in 90° steps. Heroes have realistic proportions: CC0 Quaternius bodies and
+animations, wearing gear modelled and baked in Blender by the scripts in `tools/blender` (the wolf is
+built there whole). Team colour is on the cloth, the shield, the collars and the base ring.
+`terrain_view.gd` draws each land as one continuous landscape with photoscanned ground, kept paler and
+greyer than the figures so they read against it, and a light that only reaches the figures picks out
+their edges (stronger where the ground is dark). Walls, bridges, standing stones and towers also come
+from Blender (`tools/blender/landmarks.py`), tinted to suit each land.
 
 ## Battlefields
 Maps are generated from a bank of small hand-drawn pieces (`scripts/battle/map_gen.gd`). Each land
 uses its own pieces, names, plants and light, always has a signature feature in the middle, and gives
-both sides identical ground (mirrored or rotated). Unfair or cramped maps are rejected. The same land
+both sides identical ground (mirrored or rotated). Some maps are split by a river (frozen in
+Frostfell, lava in the Ashlands) with a bridge and two fords, and many have a road between the armies.
+Unfair or cramped maps are rejected. The same land
 and number always give the same map.
 
 | Land | Character |
 |---|---|
-| The Greenwood | Wooded hills, ponds and streams |
-| Emberleaf Vale | Terraces, ruins and streams under red trees |
-| Frostfell | Snowfields and slick frozen lakes |
-| The Sunscar | Mesas, dunes and fallen pillars; little cover |
-| Gloomfen | Mud, black pools and dead trees |
-| The Ashlands | Black rock split by lava |
+| The Greenwood | Wooded hills, ponds and streams; field walls, a watchtower, standing stones |
+| Emberleaf Vale | Terraces, walled fields and streams under red trees |
+| Frostfell | Snowfields, frozen lakes and rivers, stone circles |
+| The Sunscar | Mesas, dunes, fallen pillars and redoubts; little cover, no rivers |
+| Gloomfen | Mud, black pools, dead trees and stone circles; timber bridges |
+| The Ashlands | Ash and rock split by lava, ruined towers |
 | The Crossing | The original hand-made map, the same every time |
 
 ## Scope of the first playable

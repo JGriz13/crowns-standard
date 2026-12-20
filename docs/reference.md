@@ -56,12 +56,14 @@ Basic attacks (no cooldown): Strike, Mace, Bite, Shoot, Magic Missile, Thorn Las
    **not** skip this.
 9. Minimum 1. Arcane Shield absorbs damage before HP.
 
-**Cover:** a target standing in a forest, or directly behind a forest tile from the attacker's
-point of view. For area blasts, only standing in a forest counts.
+**Cover:** a target standing in a forest, or directly behind a forest or low wall from the attacker's
+point of view. An attacker standing higher than the wall shoots over it and gets no penalty. For area
+blasts, only standing in a forest counts.
 
 **Line of sight:** needed by ranged attacks and spells (including heals, shields and blast centres)
-when the target is more than 1 tile away. Only **boulders** block it. A line has to pass within 0.4
-tiles of a boulder's centre to be blocked, so shots can graze past the edge.
+when the target is more than 1 tile away. Only **boulders**, **standing stones** and **towers** block it.
+A line has to pass within 0.4 tiles of a boulder's centre to be blocked, so shots can graze past the
+edge; a tower fills its four tiles completely.
 
 **Fog Cloud:** a unit inside it can't be targeted by non-melee abilities from more than 1 tile away.
 This applies to both sides, and area spells aimed at a tile still hit inside it.

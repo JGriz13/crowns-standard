@@ -3,6 +3,7 @@ extends Node3D
 ## The animated figure for one unit. HeroKit dresses the five classes; the wolf is a model of its own
 ## from tools/blender. Faces -Z like the rest of the game. Art credits: assets/CREDITS.md.
 
+const RIM_LAYER := 1 << 1       # figures also sit on this layer, which the edge light shines on
 const HERO_SCALE := 0.9         # heroes are modelled about 1.8 tall; tiles are 1 unit
 const WOLF := "res://assets/models/wolf/wolf"
 const WOLF_SCALE := 0.78        # modelled 1.65 from nose to tail
@@ -39,6 +40,8 @@ static func create(p_type: String, team_color: Color) -> UnitModel:
 		m._build_wolf(team_color)
 	else:
 		m._build_hero(team_color)
+	for g: GeometryInstance3D in m._inst.find_children("*", "GeometryInstance3D", true, false):
+		g.layers = 1 | RIM_LAYER
 	m.play_loop("idle")
 	return m
 

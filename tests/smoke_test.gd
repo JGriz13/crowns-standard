@@ -104,6 +104,17 @@ func _run() -> void:
 	check(not g.has_los(Vector2i(8, 4), Vector2i(13, 4)), "...but not over a boulder the target is tucked behind")
 	check(g.has_cover(Vector2i(10, 5), Vector2i(10, 0)), "A unit just behind a forest has cover")
 	check(not g.has_cover(Vector2i(2, 5), Vector2i(6, 5)), "No cover in the open")
+	var was: int = g.terrain[Vector2i(4, 5)]
+	g.terrain[Vector2i(5, 5)] = BattleGrid.Terrain.WALL
+	g._cover_cache.clear()
+	check(not g.is_passable(Vector2i(5, 5)) and g.has_los(Vector2i(2, 5), Vector2i(6, 5)), "A low wall stops walking but not shooting")
+	check(g.has_cover(Vector2i(2, 5), Vector2i(6, 5)) and not g.has_cover(Vector2i(2, 5), Vector2i(8, 5)), "A low wall covers only whoever is right behind it")
+	g.height[Vector2i(2, 5)] = 1
+	g._cover_cache.clear()
+	check(not g.has_cover(Vector2i(2, 5), Vector2i(6, 5)), "High ground shoots over a low wall")
+	g.height[Vector2i(2, 5)] = 0
+	g.terrain[Vector2i(5, 5)] = was
+	g._cover_cache.clear()
 	var br := find(0, "ranger")
 	var tgt := find(1, "rogue")
 	var saved := [br.cell, tgt.cell]
@@ -175,17 +186,25 @@ func _run() -> void:
 
 	# Generated maps: fair, playable, repeatable, and every biome works.
 	var bad := []
+	var seen := {}
 	for biome: String in MapGen.BIOMES:
 		for sd in 25:
 			var m := MapGen.build(biome, sd)
 			if m.has("classic") or MapGen.problem(m) != "":
 				bad.append("%s %d" % [biome, sd])
+			for k: String in m["props"].values():
+				seen[k] = true
+			if m.has("river"):
+				seen["river"] = true
+			if not m["road"].is_empty():
+				seen["road"] = true
 			for c: Vector2i in m["terrain"]:
 				var o := MapGen.twin(c, m["turned"])
-				if m["terrain"][c] != m["terrain"][o] or m["height"][c] != m["height"][o]:
+				if m["terrain"][c] != m["terrain"][o] or m["height"][c] != m["height"][o] or m["props"].get(c, "") != m["props"].get(o, "") or m["road"].has(c) != m["road"].has(o):
 					bad.append("%s %d uneven" % [biome, sd])
 					break
 	check(bad.is_empty(), "150 generated maps are symmetrical and playable %s" % str(bad.slice(0, 5)))
+	check(seen.has_all(["river", "road", "tower", "menhir", "altar"]), "Rivers, roads, towers and stone circles all turn up %s" % str(seen.keys()))
 	check(MapGen.build("frost", 7)["terrain"] == MapGen.build("frost", 7)["terrain"], "The same biome and seed give the same map")
 
 	# Picking: every tile has a visible spot that picks it, from all four camera angles.

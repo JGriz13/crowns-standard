@@ -73,6 +73,7 @@ func _ready() -> void:
 
 	rig = CameraRig.new()
 	add_child(rig)
+	rig.rim.light_energy = TerrainView.LOOKS[grid.biome]["rim"]
 	rig.position = Vector3((BattleGrid.WIDTH - 1) / 2.0, 1.0, (BattleGrid.DEPTH - 1) / 2.0)
 
 	_range_layer = Node3D.new()
@@ -148,6 +149,7 @@ func _build_environment() -> void:
 	fill.rotation_degrees = Vector3(-30, -140, 0)
 	fill.light_color = Color(0.55, 0.65, 1.0)
 	fill.light_energy = 0.28
+	fill.light_specular = 0.0  # or whole rivers glitter blue
 	add_child(fill)
 
 
@@ -212,6 +214,7 @@ func set_map(map: Dictionary) -> void:
 	grid.units.clear()
 	grid.load_map(map)
 	TerrainView.light(grid.biome, _env, _sun)
+	rig.rim.light_energy = TerrainView.LOOKS[grid.biome]["rim"]  # strongest where the ground is dark
 	for i in units.size():
 		var c: Vector2i = ARMY[i % ARMY.size()][1]
 		var u := units[i]

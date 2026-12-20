@@ -15,6 +15,10 @@ uniform sampler2D nrm_rock : hint_normal, repeat_enable, filter_linear_mipmap_an
 uniform sampler2D tex_char : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D nrm_char : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D splat : filter_linear, repeat_disable;   // r rough, g forest, b rock, a burnt
+uniform sampler2D road : filter_linear, repeat_disable;    // 1 where a road runs
+uniform sampler2D tex_road : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D nrm_road : hint_normal, repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec4 tint_road : source_color = vec4(1.0);
 uniform sampler2D warp : repeat_enable, filter_linear_mipmap;
 uniform vec4 tint_base : source_color = vec4(1.0);
 uniform vec4 tint_rough : source_color = vec4(1.0);
@@ -25,6 +29,7 @@ uniform vec2 board = vec2(24.0, 18.0);
 uniform float border = 8.0;
 uniform float grid = 0.5;
 uniform float roughness = 0.95;
+uniform float wash = 0.0;        // how far open and rough ground fade to grey, so figures stand out
 uniform float glint = 0.0;       // snow sparkle
 
 varying vec3 at;
@@ -57,6 +62,12 @@ void fragment() {
 	float k = blend(w.r, t);
 	c = mix(c, t * tint_rough.rgb, k);
 	nm = mix(nm, texture(nrm_rough, uv * 1.1).rgb, k);
+	c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), wash);
+	t = texture(tex_road, uv * 1.15).rgb;
+	float path = texture(road, (at.xz + 0.5 + bend * 0.45 + border) / (board + 2.0 * border)).r;
+	k = smoothstep(0.42, 0.66, path + (n.r - 0.5) * 0.35);
+	c = mix(c, t * tint_road.rgb * mix(0.86, 1.06, smoothstep(0.6, 1.0, path)), k * 0.9);
+	nm = mix(nm, texture(nrm_road, uv * 1.15).rgb, k);
 	t = texture(tex_forest, uv * 1.2).rgb;
 	k = blend(w.g, t);
 	c = mix(c, t * tint_forest.rgb, k);

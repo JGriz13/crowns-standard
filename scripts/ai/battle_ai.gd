@@ -353,6 +353,8 @@ func _pos_score(u: Unit, after_acting := false) -> float:
 			s -= melee_near * 2.5
 			if terr == BattleGrid.Terrain.FOREST:
 				s += 0.5
+			elif b.grid.neighbors(u.cell).any(func(c: Vector2i) -> bool: return b.grid.terrain[c] == BattleGrid.Terrain.WALL):
+				s += 0.3
 	if terr == BattleGrid.Terrain.ICE:
 		s -= 1.0
 	if terr == BattleGrid.Terrain.BURNING:

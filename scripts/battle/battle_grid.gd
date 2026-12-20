@@ -4,7 +4,7 @@ extends Node3D
 ## TerrainView draws it.
 ## Cells are Vector2i(x, z). Distances are Chebyshev (diagonals count as 1).
 
-enum Terrain { GRASS, FOREST, ROCK, ICE, WATER, BURNING, ROUGH, DEEP }
+enum Terrain { GRASS, FOREST, ROCK, ICE, WATER, BURNING, ROUGH, DEEP, WALL, BRIDGE }
 
 const WIDTH := 24
 const DEPTH := 18
@@ -30,6 +30,9 @@ const INFO := {
 	Terrain.ROUGH: {"name": "Rough Ground", "cost": 2, "color": Color(0.4, 0.42, 0.25), "desc": "Slow going. No cover."},
 	Terrain.DEEP: {"name": "Deep Water", "cost": -1, "color": Color(0.1, 0.2, 0.4),
 		"desc": "Impassable, but you can see and shoot across it."},
+	Terrain.WALL: {"name": "Low Wall", "cost": -1, "color": Color(0.5, 0.48, 0.45),
+		"desc": "Impassable, but you can see and shoot over it. Units just behind it have cover: +1 Armor against ranged attacks and spells, unless the attacker stands higher than the wall."},
+	Terrain.BRIDGE: {"name": "Bridge", "cost": 1, "color": Color(0.55, 0.5, 0.42), "desc": ""},
 }
 
 const DIRS: Array[Vector2i] = [
@@ -159,6 +162,7 @@ static func _axis_candidates(v: float) -> Array[int]:
 ## Boulders are round (radius ~0.45 as drawn); a line clips one only if it passes this close
 ## to its centre. Matches what the player sees, so shots can graze past a boulder's edge.
 const BOULDER_RADIUS := 0.4
+const TOWER_RADIUS := 0.51  # a tower fills its tiles, so no shot slips between them
 
 
 ## True unless a boulder stands between a and b.
@@ -178,7 +182,7 @@ func has_los(a: Vector2i, b: Vector2i) -> bool:
 				continue
 			if height[a] > height[c] and dist(c, b) > 1:
 				continue  # seen over from high ground
-			if Geometry2D.get_closest_point_to_segment(Vector2(c), pa, pb).distance_to(Vector2(c)) < BOULDER_RADIUS:
+			if Geometry2D.get_closest_point_to_segment(Vector2(c), pa, pb).distance_to(Vector2(c)) < (TOWER_RADIUS if map["props"].get(c, "") == "tower" else BOULDER_RADIUS):
 				clear = false
 				break
 		if not clear:
@@ -187,7 +191,8 @@ func has_los(a: Vector2i, b: Vector2i) -> bool:
 	return clear
 
 
-## True when the target at b stands in a forest or directly behind one, as seen from a.
+## True when the target at b stands in a forest, or directly behind a forest or low wall, as seen
+## from a. Someone standing higher than a wall shoots over it.
 func has_cover(a: Vector2i, b: Vector2i) -> bool:
 	if terrain[b] == Terrain.FOREST:
 		return true
@@ -198,7 +203,7 @@ func has_cover(a: Vector2i, b: Vector2i) -> bool:
 	var line := line_between(a, b)
 	if not line.is_empty():
 		for c: Vector2i in line[line.size() - 1]:
-			if terrain[c] == Terrain.FOREST and dist(c, b) <= 1:
+			if dist(c, b) <= 1 and (terrain[c] == Terrain.FOREST or (terrain[c] == Terrain.WALL and height[a] <= height[c])):
 				covered = true
 	_cover_cache[key] = covered
 	return covered

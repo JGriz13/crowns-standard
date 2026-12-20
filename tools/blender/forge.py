@@ -17,7 +17,7 @@ KINDS = ["steel", "gold", "enamel", "leather", "dark", "mail", "cloth", "thread"
          "night", "hide", "auburn",
          "moss", "leaf", "fur", "brown",
          "bark", "bone", "vine", "mossy", "leafg", "leafd", "leafo", "rib", "petal",
-         "pelt", "amber", "wet", "gum", "dyed", "glint"]
+         "pelt", "amber", "wet", "gum", "dyed", "glint", "stone"]
 CLOTH = {"night", "moss", "cloth", "robe", "starry", "lining", "thread", "paper", "leafg", "leafd", "leafo"}
 
 
@@ -577,6 +577,15 @@ def build_material(kind):
         c = N.mix(edge, c, (0.30, 0.20, 0.12))
         rough = 0.85
         bump, depth = furrow, 0.006
+    elif kind == "stone":     # weathered masonry, tinted by the land it stands in
+        pit = N.ramp(N.noise(pos, 34.0, 6.0), 0.36, 0.60)
+        c = N.mix(big, (0.34, 0.34, 0.34), (0.56, 0.56, 0.56))
+        c = N.mix(N.ramp(fine, 0.45, 0.9, 0.0, 0.45), c, (0.72, 0.72, 0.72))
+        c = N.mix(N.ramp(pit, 0.5, 0.0, 0.0, 0.6), c, (0.15, 0.15, 0.15))
+        c = N.mix(N.ramp(ao, 0.8, 0.15, 0.0, 0.85), c, (0.07, 0.07, 0.07))
+        c = N.mix(N.m("MULTIPLY", edge, 0.6), c, (0.82, 0.82, 0.82))
+        rough, mask = 0.92, 1.0
+        bump, depth = pit, 0.006
     elif kind == "wood":
         grain = N.noise(N.n("VectorMath", {0: pos, 1: (60.0, 60.0, 5.0)}, operation="MULTIPLY"), 1.0)
         c = N.mix(N.ramp(grain, 0.3, 0.7), (0.07, 0.035, 0.016), (0.2, 0.11, 0.05))

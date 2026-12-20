@@ -1,5 +1,7 @@
 // Lake ice: frosted blue with white cracks and a polished sheen.
 shader_type spatial;
+// No sun glint: with this camera a flat sheet would catch it everywhere at once and turn white.
+render_mode specular_disabled;
 
 uniform sampler2D warp : repeat_enable, filter_linear_mipmap;
 uniform sampler2D normal_a : hint_normal, repeat_enable;
