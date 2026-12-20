@@ -177,7 +177,10 @@ func set_hidden(on: bool) -> void:
 		return
 	_hidden = on
 	for g: GeometryInstance3D in _inst.find_children("*", "GeometryInstance3D", true, false):
-		g.transparency = 0.6 if on else 0.0
+		if g.has_meta("forged"):  # drawn by armor.gdshader, which has its own ghost look
+			g.set_instance_shader_parameter("ghost", 1.0 if on else 0.0)
+		else:
+			g.transparency = 0.6 if on else 0.0
 	if _anim.current_animation in [CLIPS[type_id].get("idle", ""), CLIPS[type_id].get("sneak", "")]:
 		play_loop("idle")
 

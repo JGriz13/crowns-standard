@@ -51,7 +51,7 @@ func _body() -> Dictionary:
 				out["skin"] = m.skin
 				out["mat"] = m.mesh.surface_get_material(0)
 			else:
-				out["face"].append([m.mesh, m.skin, m.mesh.surface_get_material(0)])
+				out["face"].append([m.mesh, m.skin, m.mesh.surface_get_material(0), "brow" in String(m.name).to_lower()])
 		inst.free()
 		return out)
 
@@ -66,7 +66,7 @@ func _skin_material(tone: String) -> Material:
 		return mat)
 
 
-func _add(mesh: Mesh, mats: Array, skin: Skin = null) -> void:
+func _add(mesh: Mesh, mats: Array, skin: Skin = null) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = mesh
 	m.skin = skin if skin else _skin
@@ -74,6 +74,7 @@ func _add(mesh: Mesh, mats: Array, skin: Skin = null) -> void:
 	m.skeleton = NodePath("..")
 	for i in mini(mats.size(), mesh.get_surface_count()):
 		m.set_surface_override_material(i, mats[i])
+	return m
 
 
 func _piece(key: String, make: Callable) -> Mesh:
@@ -91,7 +92,11 @@ func head(tone: String, hair: Array, hair_color := Color.WHITE, hooded := false)
 		return MeshKit.cut(b["mesh"], planes)),
 		[_skin_material(tone)], b["skin"])
 	for f: Array in b["face"]:
-		_add(f[0], [f[2]], f[1])
+		var fm: Material = f[2]
+		if f[3]:  # eyebrows match the hair
+			fm = fm.duplicate()
+			(fm as StandardMaterial3D).albedo_color = hair_color
+		_add(f[0], [fm], f[1])
 	for h: String in hair:
 		var src: Array = HeroKit.once("hair" + h, func() -> Array:
 			var inst: Node = (load(HeroKit.DIR + h + ".gltf") as PackedScene).instantiate()
@@ -136,7 +141,7 @@ func forged(name: String) -> Dictionary:
 			skin.add_named_bind(bone, sk.get_bone_global_rest(sk.find_bone(bone)).affine_inverse())
 		out["body"][1] = skin
 		return out)
-	_add(parts["body"][0], [mat], parts["body"][1])
+	_add(parts["body"][0], [mat], parts["body"][1]).set_meta("forged", true)
 	var loose := {}
 	for k: String in parts:
 		if k != "body":
@@ -144,6 +149,7 @@ func forged(name: String) -> Dictionary:
 			var m := MeshInstance3D.new()
 			m.mesh = parts[k][0]
 			m.material_override = mat
+			m.set_meta("forged", true)
 			n.add_child(m)
 			loose[k] = n
 	return loose
@@ -197,14 +203,6 @@ func cape(color: Color, hem: float, half_width: float) -> void:
 				var side := clampf(0.5 + p.x / 0.4, 0, 1)
 				return {"spine_03": 1.0 - k, "pelvis": k * (1.0 - leg), "thigh_l": k * leg * side, "thigh_r": k * leg * (1.0 - side)})),
 		[HeroKit.cloth(color, color.lightened(0.45), 0.035, false, 0.07)])
-
-
-## A scarf over the nose and mouth.
-func mask(color: Color) -> void:
-	_add(_piece("mask", func() -> Mesh:
-		return MeshKit.lathe([Vector2(0.098, 1.46), Vector2(0.09, 1.52), Vector2(0.086, 1.56), Vector2(0.082, 1.588)], 24, 1.22,
-			func(a: float, v: float) -> float: return 0.012 * pow(maxf(0.0, cos(a)), 6.0) * v + 0.003 * sin(v * 20.0 + a * 2.0),
-			func(p: Vector3, _v: float) -> Vector3: return p + Vector3(0, 0, -0.012), _skin, _all_on("Head"))), [HeroKit.cloth(color, color, 0.0, false, 0.0)])
 
 
 # --- Things that hang from a bone ------------------------------------------

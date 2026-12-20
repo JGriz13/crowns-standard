@@ -421,4 +421,4 @@ made = finish(body, os.path.join(OUT, "wizard"), SIZE, SAMPLES,
        scale={"hat": 1.5, "brim": 1.2, "beard": 1.1, "specs": 1.0, "hair": 0.6, "brooch": 1.6, "buckle": 1.6, "book": 1.3, "gown": 0.8, "crystal": 0.3, "cloak": 0.85, "mantle": 1.15, "stole": 1.25, "sleeve": 0.9, "undersleeve": 0.6, "robe_top": 0.8})
 if SIZE >= 2048:
     shelve(body, "Wizard", os.path.join(OUT, "wizard"), made, [("Male_Peasant", ["Feet"], "T_Peasant_BaseColor")],
-           {"staff": "r", "crystal": "r"}, (0.051, 0.171, 0.890), HEROES, face=True, base="Head, hands, shoes and skeleton by Quaternius.")
+           {"staff": "r", "crystal": "r"}, (0.051, 0.171, 0.890), HEROES, face=dict(sex="Male", above=1.47, hands=True, brows=None), base="Head, hands, shoes and skeleton by Quaternius.")

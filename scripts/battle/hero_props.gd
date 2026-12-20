@@ -46,23 +46,6 @@ static func _tube(key: String, points: Array, radii: Array, segs := 8) -> Mesh:
 	return HeroKit.once(key, func() -> Mesh: return MeshKit.tube(points, radii, segs))
 
 
-## A double-edged blade: diamond cross-section, tapering to a point.
-static func _blade(key: String, length: float, width: float, thick: float) -> Mesh:
-	return HeroKit.once(key, func() -> Mesh:
-		return MeshKit.sheet(4, 10, func(u: float, v: float) -> Vector3:
-			var k := (1.0 - 0.25 * v) * (1.0 if v < 0.82 else maxf(0.0, (1.0 - v) / 0.18))
-			var a := u * TAU
-			return Vector3(cos(a) * width * k, v * length, sin(a) * thick * k)))
-
-
-static func dagger() -> Node3D:
-	var n := Node3D.new()
-	_part(n, _blade("dagger_blade", 0.3, 0.022, 0.006), HeroKit.metal(Color(0.8, 0.84, 0.9), 0.18), Vector3(0, 0.06, 0))
-	_part(n, _tube("dagger_grip", [Vector3(0, -0.08, 0), Vector3(0, 0, 0), Vector3(0, 0.05, 0)], [0.015, 0.014, 0.012]), HeroKit.matte(Color(0.08, 0.07, 0.08), 0.6, 1.0, 20.0))
-	_part(n, _tube("dagger_guard", [Vector3(-0.05, 0.045, 0), Vector3(0, 0.055, 0), Vector3(0.05, 0.075, 0)], [0.007, 0.012, 0.007]), HeroKit.metal(Color(0.5, 0.5, 0.55), 0.4))
-	return n
-
-
 ## A staff whose head claws around a glowing crystal.
 static func staff(color: Color, gnarled: bool) -> Node3D:
 	var n := Node3D.new()

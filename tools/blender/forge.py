@@ -13,8 +13,9 @@ rad = math.radians
 PARTS = []          # [object, group, mirrored]
 APART = ()          # names of parts baked away from the rest, so plates that slide over others keep no smudge
 KINDS = ["steel", "gold", "enamel", "leather", "dark", "mail", "cloth", "thread", "hair", "gem", "wood", "gilt",
-         "robe", "starry", "lining", "white", "paper", "potion_r", "potion_g", "glass"]
-CLOTH = {"cloth", "robe", "starry", "lining", "thread", "paper"}
+         "robe", "starry", "lining", "white", "paper", "potion_r", "potion_g", "glass",
+         "night", "hide", "auburn"]
+CLOTH = {"night", "cloth", "robe", "starry", "lining", "thread", "paper"}
 
 
 def to_b(p): return V((p[0], -p[2], p[1]))
@@ -449,6 +450,13 @@ def build_material(kind):
         c = N.mix(grime, c, (0.02, 0.01, 0.006))
         rough = N.ramp(fine, 0, 1, 0.5, 0.75)
         depth = 0.0012
+    elif kind == "hide":      # black leather, rubbed brown along the edges
+        c = N.mix(big, (0.020, 0.017, 0.016), (0.052, 0.042, 0.036))
+        c = N.mix(N.m("MULTIPLY", scratch, 0.35), c, (0.13, 0.09, 0.06))
+        c = N.mix(edge, c, (0.24, 0.15, 0.085))
+        c = N.mix(grime, c, (0.005, 0.004, 0.004))
+        rough = N.ramp(fine, 0, 1, 0.38, 0.62)
+        depth = 0.0012
     elif kind == "wood":
         grain = N.noise(N.n("VectorMath", {0: pos, 1: (60.0, 60.0, 5.0)}, operation="MULTIPLY"), 1.0)
         c = N.mix(N.ramp(grain, 0.3, 0.7), (0.07, 0.035, 0.016), (0.2, 0.11, 0.05))
@@ -468,11 +476,12 @@ def build_material(kind):
         rough = N.ramp(ring, 0, 1, 0.7, 0.36)
         metal = N.ramp(ring, 0, 0.4, 0.2, 1.0)
         bump, depth = ring, 0.004
-    elif kind in ("cloth", "robe", "starry", "lining"):
+    elif kind in ("cloth", "robe", "starry", "lining", "night"):
         lo, hi, dark, worn = {
             "cloth": ((0.34, 0.34, 0.34), (0.46, 0.46, 0.46), (0.13, 0.13, 0.13), (0.7, 0.7, 0.7)),       # tinted by team
             "robe": ((0.022, 0.010, 0.080), (0.045, 0.022, 0.140), (0.006, 0.003, 0.022), (0.13, 0.08, 0.30)),
             "starry": ((0.022, 0.010, 0.080), (0.045, 0.022, 0.140), (0.006, 0.003, 0.022), (0.13, 0.08, 0.30)),
+            "night": ((0.016, 0.016, 0.021), (0.034, 0.033, 0.041), (0.004, 0.004, 0.006), (0.10, 0.10, 0.12)),
             "lining": ((0.30, 0.25, 0.17), (0.46, 0.39, 0.28), (0.09, 0.07, 0.045), (0.6, 0.53, 0.4))}[kind]
         weave = N.m("ADD", N.m("SINE", N.m("MULTIPLY", Z, 1500.0)), N.m("SINE", N.m("MULTIPLY", X, 1500.0)))
         c = N.mix(big, lo, hi)
@@ -498,9 +507,10 @@ def build_material(kind):
         c = N.mix(big, (0.30, 0.30, 0.30), (0.62, 0.62, 0.62))
         c = N.mix(N.ramp(ao, 0.8, 0.2), c, (0.07, 0.07, 0.07))
         rough, mask = 0.6, 1.0
-    elif kind == "white":     # old man's hair
-        c = N.mix(big, (0.50, 0.50, 0.52), (0.78, 0.78, 0.80))
-        c = N.mix(N.ramp(ao, 0.75, 0.15), c, (0.20, 0.19, 0.20))
+    elif kind in ("white", "auburn"):     # hair
+        lo, hi, dark = {"white": ((0.50, 0.50, 0.52), (0.78, 0.78, 0.80), (0.20, 0.19, 0.20)), "auburn": ((0.10, 0.028, 0.012), (0.24, 0.075, 0.030), (0.02, 0.006, 0.004))}[kind]
+        c = N.mix(big, lo, hi)
+        c = N.mix(N.ramp(ao, 0.75, 0.15), c, dark)
         rough = 0.65
     elif kind == "paper":
         lines = N.ramp(N.m("SINE", N.m("MULTIPLY", N.m("ADD", N.m("ADD", X, Y), Z), 1800.0)), -1, 1)
@@ -722,8 +732,8 @@ Quaternius' work is CC0 (public domain): free for any use, credit appreciated. q
 
 def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(0.85, 0.85, 0.9), base=""):
     """Assemble the finished character and save it, textures and all, in the library.
-    worn: [(outfit, [parts], texture or None)]. hold: {group: "r" | "l" | "shield"}; others stay put.
-    face: keep the base character's own head and hands."""
+    worn: [(outfit, [parts], texture or None)]. hold: {group: "r" | "l" | "shield"}, with " reversed" for a blade held point down.
+    face: dict(sex, above, hands, brows) keeps the base character's head above a height, and its hands; brows is a colour or None."""
     import numpy as np, shutil
     slug = os.path.basename(out)
     home = os.path.join(LIBRARY, name)
@@ -790,9 +800,10 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(
             at, bone = e.lerp(w, 0.6) + V((0, 0.06, 0.02)), "lowerarm_l"
             ax = (V((-1, 0, 0)), V((0, 0, 1)), V((0, 1, 0)))
         else:
+            how, _, back = how.partition(" ")
             bone = "hand_" + how
             at = sum((tip(b + how) for b in ("index_01_", "middle_01_", "ring_01_", "pinky_01_")), V()) / 4 - V((0, 0.032, 0))
-            out_ = V((1.0 if how == "l" else -1.0, 0, 0)); up_ = V((0, 0, 1))
+            out_ = V((1.0 if how == "l" else -1.0, 0, 0)); up_ = V((0, 0, -1 if back else 1))
             ax = (out_, up_, out_.cross(up_))
         for v in o.data.vertices:
             q = to_g(v.co)
@@ -824,17 +835,23 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=False, hair=(
     for outfit, parts, texture in worn:
         list(take(outfit, lambda n, parts=parts: any(n.endswith("_" + p) for p in parts), texture))
     if face:
-        for o in list(take("Superhero_Male_FullBody", lambda n: n != "Icosphere")):
+        for o in list(take("Superhero_%s_FullBody" % face["sex"], lambda n: n != "Icosphere")):
             if o.name.lower().startswith("superhero"):
-                o.name = "Head and hands"
+                o.name = "Head and hands" if face["hands"] else "Head"
                 bm = bmesh.new(); bm.from_mesh(o.data)
-                bmesh.ops.delete(bm, geom=[v for v in bm.verts if not (v.co.z > 1.47 and abs(v.co.x) < 0.13) and abs(v.co.x) < 0.58], context="VERTS")
+                bmesh.ops.delete(bm, geom=[v for v in bm.verts if not (v.co.z > face["above"] and abs(v.co.x) < 0.13) and not (face["hands"] and abs(v.co.x) > 0.58)], context="VERTS")
                 bm.to_mesh(o.data); bm.free()
                 for x in o.data.materials[0].node_tree.nodes:
                     if x.type == "TEX_IMAGE" and x.image.colorspace_settings.name == "sRGB":
-                        x.image = bpy.data.images.load(os.path.join(hero_dir, "T_Superhero_Male_Light.png"))
+                        x.image = bpy.data.images.load(os.path.join(hero_dir, "T_Superhero_%s_Light.png" % face["sex"]))
             elif o.name.startswith("Eyebrows"):
-                bpy.data.objects.remove(o, do_unlink=True); everything.remove(o) if o in everything else None
+                if face["brows"]:
+                    m = bpy.data.materials.new("Eyebrows"); m.use_nodes = True
+                    next(x for x in m.node_tree.nodes if x.type == "BSDF_PRINCIPLED").inputs["Base Color"].default_value = tuple(face["brows"]) + (1,)
+                    o.data.materials[0] = m
+                else:
+                    everything.remove(o)
+                    bpy.data.objects.remove(o, do_unlink=True)
     everything = [o for o in bpy.data.objects if o.type in ("MESH", "ARMATURE")]
     select(everything)
     bpy.ops.export_scene.gltf(filepath=os.path.join(home, name + ".glb"), export_format="GLB", use_selection=True, export_animations=False, export_yup=True, export_image_format="JPEG", export_jpeg_quality=92)

@@ -150,14 +150,11 @@ static func _wizard(h: HeroFigure) -> void:
 
 
 static func _rogue(h: HeroFigure) -> void:
-	h.base("Female_Ranger", "T_Ranger_2_BaseColor", [])
-	h.head("Light", [], Color.WHITE, true)
-	h.mask(h.team.darkened(0.25))
-	h.cape(h.team, 0.62, 0.16)
-	h.ring("sash", Vector3(0, 1.0, -0.03), 0.165, 0.022, cloth(h.team, h.team, 0.0, false, 0.0), "pelvis", 0.85)
-	h.hold(HeroProps.dagger(), "r")
-	h.hold(HeroProps.dagger(), "l", true)
-	h.hip(PROPS + "Pouch_Large.gltf", Vector3(-0.17, 0.93, 0.02), Vector3(0, 1.4, 0), 0.62)
+	h.base("Female_Ranger", "T_Ranger_2_BaseColor", ["Legs", "Arms", "Boots"])
+	h.head("Light", [], Color(0.34, 0.16, 0.1), true)
+	var gear := h.forged("rogue")
+	h.hold(gear["dagger"], "r")
+	h.hold(gear["dirk"], "l", true)
 
 
 static func _ranger(h: HeroFigure) -> void:
