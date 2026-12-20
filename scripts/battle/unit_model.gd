@@ -1,12 +1,11 @@
 class_name UnitModel
 extends Node3D
-## The animated figure for one unit. HeroKit dresses the five classes; the wolf is a smoothed,
-## furred Quaternius model. Faces -Z like the rest of the game. Art credits: assets/CREDITS.md.
+## The animated figure for one unit. HeroKit dresses the five classes; the wolf is a model of its own
+## from tools/blender. Faces -Z like the rest of the game. Art credits: assets/CREDITS.md.
 
 const HERO_SCALE := 0.9         # heroes are modelled about 1.8 tall; tiles are 1 unit
-const WOLF := "res://assets/models/wolf/Wolf.fbx"
-const WOLF_SCALE := 0.125       # about 1.2 tiles nose to tail
-const WOLF_FUR := 0.0016        # fur length in the wolf file's own tiny units
+const WOLF := "res://assets/models/wolf/wolf"
+const WOLF_SCALE := 0.78        # modelled 1.65 from nose to tail
 
 ## Clips for each moment, from the Universal Animation Library. An ability is looked up by id.
 const CLIPS := {
@@ -17,6 +16,7 @@ const CLIPS := {
 	"rogue": {"idle": "Sword_Idle", "walk": "Sprint", "stab": "Sword_Regular_B", "sneak_attack": "Sword_Regular_A",
 		"vanish": "Roll", "sneak": "Crouch_Idle"},
 	"ranger": {"idle": "Pistol_Idle", "walk": "Jog_Fwd", "shoot": "Pistol_Shoot", "volley": "Pistol_Shoot", "fog_cloud": "OverhandThrow"},
+	"wolf": {"idle": "Idle", "walk": "Walking", "bite": "Bite", "hit": "Hurt", "block": "Hurt", "death": "Death", "cheer": "Howl"},
 	"druid": {"idle": "Idle", "walk": "Walk", "thorn_lash": "Spell_Simple_Shoot", "entangle": "Spell_Simple_Enter",
 		"summon_wolves": "Spell_Simple_Enter"},
 }
@@ -65,31 +65,23 @@ func _build_hero(team_color: Color) -> void:
 
 
 func _build_wolf(team_color: Color) -> void:
-	_inst = (load(WOLF) as PackedScene).instantiate()
-	# Imports upright with its feet on the origin, facing +X; turn it to the game's -Z.
-	_inst.rotation_degrees.y = 90.0
+	_inst = (load(WOLF + ".glb") as PackedScene).instantiate()
 	_inst.scale = Vector3.ONE * WOLF_SCALE
+	_inst.rotation_degrees.y = 180.0  # modelled facing +Z
 	add_child(_inst)
 	_anim = _inst.find_children("*", "AnimationPlayer", true, false)[0]
-	for n in ["WolfArmature|Idle", "WolfArmature|Walking"]:
+	for n in ["Idle", "Walking"]:
 		_anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
-	var mi: MeshInstance3D = _inst.find_children("*", "MeshInstance3D", true, false)[0]
-	var src := mi.mesh
-	mi.mesh = HeroKit.once("wolf", func() -> Mesh: return MeshKit.smoothed(src, 2))
-	mi.material_override = HeroKit.once("fur" + team_color.to_html(), func() -> Material:
-		# Shell fur: the same skin drawn in growing layers, each keeping fewer strands.
-		var layers := 14
-		var top: ShaderMaterial = null
-		for i in range(layers, -1, -1):
-			var m := ShaderMaterial.new()
-			m.shader = load("res://assets/shaders/fur.gdshader")
-			m.set_shader_parameter("shell", float(i) / layers)
-			m.set_shader_parameter("fur_length", WOLF_FUR)
-			m.set_shader_parameter("collar", team_color)
-			m.set_shader_parameter("strands", HeroKit.grain(0.35, 41, Color.BLACK, Color.WHITE))
-			m.next_pass = top
-			top = m
-		return top)
+	_anim.animation_finished.connect(_on_anim_finished)
+	for m: MeshInstance3D in _inst.find_children("*", "MeshInstance3D", true, false):
+		if m.name == "coat":
+			m.material_override = HeroKit.once("pelt", func() -> Material:
+				var fur := ShaderMaterial.new()
+				fur.shader = load("res://assets/shaders/pelt.gdshader")
+				fur.set_shader_parameter("strands", load(WOLF + "_strands.png"))
+				return fur)
+		else:
+			m.material_override = HeroKit.baked(WOLF, team_color)
 
 
 ## Keep a wizard's or druid's staff standing upright in the hand, whatever the arm is doing.
@@ -102,8 +94,6 @@ func _process(_delta: float) -> void:
 # --- Animation API --------------------------------------------------------
 
 func _clip(key: String) -> String:
-	if _wolf:
-		return "WolfArmature|Walking" if key == "walk" else "WolfArmature|Idle"
 	if key == "idle" and _hidden:
 		key = "sneak"
 	return CLIPS[type_id].get(key, COMMON.get(key, ""))
@@ -123,18 +113,19 @@ func play_loop(key: String) -> void:
 func act(key: String, kind := "") -> float:
 	if dead:
 		return 0.0
-	if _wolf:
-		var tw := create_tween()
-		# Pounce forward and up. Moves the inner model so it follows the way the wolf is facing.
-		tw.tween_property(_inst, "position", Vector3(0, 0.18, -0.35), 0.1)
-		tw.tween_property(_inst, "position", Vector3.ZERO, 0.15)
-		return 0.1
 	var n := _clip(key)
 	if n == "":
 		n = COMMON["melee" if kind == "melee" else "cast"]
 	_anim.stop(true)
 	_anim.play(n, 0.12)
 	_anim.speed_scale = 1.25
+	if _wolf:  # the jaws close halfway through the pounce
+		var tw := create_tween()
+		tw.tween_interval(0.12)
+		tw.tween_property(_inst, "position", Vector3(0, 0.05, -0.28), 0.14)
+		tw.tween_interval(0.12)
+		tw.tween_property(_inst, "position", Vector3.ZERO, 0.3)
+		return 0.34
 	# Shots and spells let fly early in the clip; blows land nearer the middle.
 	var at := 0.4 if kind == "melee" else (0.15 if n == "Pistol_Shoot" else 0.3)
 	return minf(_anim.get_animation(n).length, 1.6) / _anim.speed_scale * at
@@ -142,11 +133,6 @@ func act(key: String, kind := "") -> float:
 
 func hit(blocked := false) -> void:
 	if dead:
-		return
-	if _wolf:
-		var tw := create_tween()
-		tw.tween_property(self, "rotation:z", 0.25, 0.06)
-		tw.tween_property(self, "rotation:z", 0.0, 0.12)
 		return
 	_anim.stop(true)
 	_anim.play(_clip("block" if blocked else "hit"), 0.08)
@@ -157,16 +143,13 @@ func hit(blocked := false) -> void:
 func die() -> float:
 	set_hidden(false)
 	dead = true
-	if _wolf:
-		create_tween().tween_property(self, "rotation:z", PI / 2.0, 0.35).set_trans(Tween.TRANS_QUAD)
-		return 0.5
 	_anim.speed_scale = 1.2
 	_anim.play(_clip("death"), 0.1)
 	return _anim.get_animation(_clip("death")).length / 1.2
 
 
 func cheer() -> void:
-	if not dead and not _wolf:
+	if not dead:
 		_anim.speed_scale = 1.0
 		_anim.play(_clip("cheer"), 0.3)
 

@@ -16,7 +16,8 @@ KINDS = ["steel", "gold", "enamel", "leather", "dark", "mail", "cloth", "thread"
          "robe", "starry", "lining", "white", "paper", "potion_r", "potion_g", "glass",
          "night", "hide", "auburn",
          "moss", "leaf", "fur", "brown",
-         "bark", "bone", "vine", "mossy", "leafg", "leafd", "leafo", "rib", "petal"]
+         "bark", "bone", "vine", "mossy", "leafg", "leafd", "leafo", "rib", "petal",
+         "pelt", "amber", "wet", "gum", "dyed", "glint"]
 CLOTH = {"night", "moss", "cloth", "robe", "starry", "lining", "thread", "paper", "leafg", "leafd", "leafo"}
 
 
@@ -77,7 +78,7 @@ def material(kind):
 
 
 def part(name, verts, faces, kind, weights=None, group="body", mirror=False, thick=0.0, bevel=0.0,
-         sway=None, face_kind=None, smooth_angle=40, segs=1):
+         sway=None, face_kind=None, smooth_angle=40, segs=1, solid=False):
     """verts in game coordinates. weights: dict, or function of position. sway: function of position."""
     me = bpy.data.meshes.new(name)
     me.from_pydata([to_b(v) for v in verts], [], faces)
@@ -98,7 +99,7 @@ def part(name, verts, faces, kind, weights=None, group="body", mirror=False, thi
     ob.modifiers.clear()
     ob.data = done
     bm = bmesh.new(); bm.from_mesh(done)
-    if thick:
+    if thick or solid:      # solid: a closed shape whose faces may wind either way
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bmesh.ops.triangulate(bm, faces=bm.faces)
     for e in bm.edges:
@@ -529,6 +530,29 @@ def build_material(kind):
         c = N.mix(N.ramp(ao, 0.55, 0.05), c, dark)
         rough = N.ramp(fine, 0, 1, 0.55, 0.75)
         depth = 0.0012
+    elif kind == "pelt":      # skin under fur, coloured by the mesh's "Paint" attribute
+        paint = N.n("Attribute", out=0, attribute_name="Paint")
+        hair = N.noise(N.n("VectorMath", {0: pos, 1: (900.0, 75.0, 700.0)}, operation="MULTIPLY"), 1.0, 3.0)
+        c = N.mix(N.ramp(hair, 0.3, 0.7), N.mix(1.0, paint, (0, 0, 0)), paint)
+        c = N.mix(N.ramp(hair, 0.25, 0.65, 0.66, 1.0), (0.01, 0.009, 0.008), paint)
+        c = N.mix(N.ramp(ao, 0.7, 0.1, 0.0, 0.8), c, (0.012, 0.010, 0.009))
+        rough = 0.9
+        bump, depth, bev = hair, 0.0005, nrm
+    elif kind == "amber":     # eyes
+        c, rough = N.mix(fine, (0.50, 0.20, 0.015), (0.95, 0.52, 0.06)), 0.05
+    elif kind == "wet":       # nose, lips, claws
+        c, rough = N.mix(fine, (0.006, 0.006, 0.007), (0.026, 0.024, 0.025)), 0.28
+        depth = 0.0006
+    elif kind == "glint":     # the light in an eye
+        c, rough = (0.9, 0.9, 0.88), 0.2
+    elif kind == "gum":
+        c, rough = N.mix(big, (0.22, 0.045, 0.045), (0.42, 0.11, 0.105)), 0.35
+    elif kind == "dyed":      # leather in team colour
+        c = N.mix(big, (0.26, 0.26, 0.26), (0.46, 0.46, 0.46))
+        c = N.mix(grime, c, (0.06, 0.06, 0.06))
+        c = N.mix(edge, c, (0.75, 0.75, 0.75))
+        rough, mask = N.ramp(fine, 0, 1, 0.42, 0.65), 1.0
+        depth = 0.0010
     elif kind == "rib":       # leaf veins
         c, rough = (0.25, 0.32, 0.09), 0.6
     elif kind == "petal":     # flowers in team colour, paler at the edge
@@ -827,18 +851,12 @@ Quaternius' work is CC0 (public domain): free for any use, credit appreciated. q
 """
 
 
-def shelve(body, name, out, made, worn, hold, team, hero_dir, face=None, glow=(0.38, 0.13, 1.0), base=""):
-    """Assemble the finished character and save it, textures and all, in the library.
-    worn: [(outfit, [parts], texture or None)]. hold: {group: "r" | "l" | "shield"}, with " reversed" for a blade held point down or " aim" for a crossbow.
-    face: dict(sex, above, hands, brows) keeps the base character's head above a height, and its hands (or, given a distance, its arms from there out); brows is a colour or None."""
-    import numpy as np, shutil
-    slug = os.path.basename(out)
-    home = os.path.join(LIBRARY, name)
-    for d in ("Items", "Textures"):
-        os.makedirs(os.path.join(home, d), exist_ok=True)
-    tint_name = "team_example"
-    for m in ("color", "orm", "mask", "normal"):
-        shutil.copy2("%s_%s.png" % (out, m), os.path.join(home, "Textures"))
+TINT = "team_example"
+
+
+def gear_materials(home, slug, team):
+    """The baked textures in home/Textures as two materials: team colour worked in, and adjustable."""
+    import numpy as np
     load = lambda m, cs: (lambda i: (setattr(i.colorspace_settings, "name", cs), i)[1])(bpy.data.images.load(os.path.join(home, "Textures", "%s_%s.png" % (slug, m))))
     col, orm, mask, nor = load("color", "sRGB"), load("orm", "Non-Color"), load("mask", "Non-Color"), load("normal", "Non-Color")
     # Colour map with the team colour worked in. Pixels come as stored (sRGB), so convert around the multiply.
@@ -849,9 +867,9 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=None, glow=(0
     lin = np.where(a[:, :3] <= 0.04045, a[:, :3] / 12.92, ((a[:, :3] + 0.055) / 1.055) ** 2.4)
     lin = lin * (1 - k) + np.clip(lin * np.array(team, np.float32) * 1.9, 0, 1) * k
     a[:, :3] = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
-    tinted = bpy.data.images.new(tint_name, col.size[0], col.size[1], alpha=False)
+    tinted = bpy.data.images.new(TINT, col.size[0], col.size[1], alpha=False)
     tinted.pixels.foreach_set(a.ravel())
-    tinted.filepath_raw = os.path.join(home, "Textures", "%s_%s.png" % (slug, tint_name)); tinted.file_format = "PNG"; tinted.save()
+    tinted.filepath_raw = os.path.join(home, "Textures", "%s_%s.png" % (slug, TINT)); tinted.file_format = "PNG"; tinted.save()
 
     def surface_material(title, live):
         m = bpy.data.materials.new(title); m.use_nodes = True
@@ -870,7 +888,31 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=None, glow=(0
         L(sep.outputs[1], bs.inputs["Roughness"]); L(sep.outputs[2], bs.inputs["Metallic"])
         nm = t.nodes.new("ShaderNodeNormalMap"); L(img(nor).outputs[0], nm.inputs["Color"]); L(nm.outputs[0], bs.inputs["Normal"])
         return m
-    gear, live = surface_material("Gear", False), surface_material("Gear (team colour)", True)
+    return surface_material("Gear", False), surface_material("Gear (team colour)", True)
+
+
+def clean_and_save(path):
+    for i in list(bpy.data.images):
+        if i.users == 0:
+            bpy.data.images.remove(i)
+    for m in [x for x in bpy.data.materials if x.name in KINDS]:
+        bpy.data.materials.remove(m)
+    bpy.ops.file.pack_all()
+    bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
+
+
+def shelve(body, name, out, made, worn, hold, team, hero_dir, face=None, glow=(0.38, 0.13, 1.0), base=""):
+    """Assemble the finished character and save it, textures and all, in the library.
+    worn: [(outfit, [parts], texture or None)]. hold: {group: "r" | "l" | "shield"}, with " reversed" for a blade held point down or " aim" for a crossbow.
+    face: dict(sex, above, hands, brows) keeps the base character's head above a height, and its hands (or, given a distance, its arms from there out); brows is a colour or None."""
+    import shutil
+    slug = os.path.basename(out)
+    home = os.path.join(LIBRARY, name)
+    for d in ("Items", "Textures"):
+        os.makedirs(os.path.join(home, d), exist_ok=True)
+    for m in ("color", "orm", "mask", "normal"):
+        shutil.copy2("%s_%s.png" % (out, m), os.path.join(home, "Textures"))
+    gear, live = gear_materials(home, slug, team)
     shine = bpy.data.materials.new("Glow"); shine.use_nodes = True
     g = next(x for x in shine.node_tree.nodes if x.type == "BSDF_PRINCIPLED")
     g.inputs["Base Color"].default_value = g.inputs["Emission Color"].default_value = tuple(glow) + (1,)
@@ -955,14 +997,8 @@ def shelve(body, name, out, made, worn, hold, team, hero_dir, face=None, glow=(0
     for o in made.values():
         if o.data.materials[0] == gear:
             o.data.materials[0] = live
-    for i in list(bpy.data.images):
-        if i.users == 0:
-            bpy.data.images.remove(i)
-    for m in [x for x in bpy.data.materials if x.name in KINDS]:
-        bpy.data.materials.remove(m)
-    bpy.ops.file.pack_all()
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(home, name + ".blend"), compress=True)
-    open(os.path.join(home, "README.txt"), "w").write(README.format(name=name, line="=" * len(name), slug=slug, tint=tint_name, base=base))
+    clean_and_save(os.path.join(home, name + ".blend"))
+    open(os.path.join(home, "README.txt"), "w").write(README.format(name=name, line="=" * len(name), slug=slug, tint=TINT, base=base))
     anim = os.path.join(LIBRARY, "Animations")
     if not os.path.exists(anim):
         os.makedirs(anim)

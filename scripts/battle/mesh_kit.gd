@@ -1,7 +1,7 @@
 class_name MeshKit
 extends RefCounted
-## Geometry tools: cutting pieces out of skinned meshes (heads, hands), smoothing them, and building
-## simple new ones.
+## Geometry tools: cutting pieces out of skinned meshes (heads, hands) and building simple
+## new ones.
 ##
 ## Coordinates are the character's rest pose: T-pose, facing +Z, feet at y = 0, about 1.82 tall,
 ## the character's left at +X.
@@ -81,69 +81,6 @@ static func cut(src: Mesh, planes: Array[Plane], inflate := 0.0, rim := 0.0, sur
 	out.commit(m)
 	edge.commit(m)
 	return m
-
-
-## Round off a faceted skinned mesh: weld its normals, then split every triangle in four
-## `levels` times, curving the new points outward (Phong tessellation). Rest positions, scaled to
-## 0..1 across the bounds, go into UV and UV2 for shaders to paint with.
-static func smoothed(src: Mesh, levels: int) -> ArrayMesh:
-	var a := src.surface_get_arrays(0)
-	var pos: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
-	var bones := PackedInt32Array(a[Mesh.ARRAY_BONES])
-	var weights := PackedFloat32Array(a[Mesh.ARRAY_WEIGHTS])
-	var nb := bones.size() / pos.size()
-	# Weld vertices that share a position.
-	var ids := {}
-	var P: Array[Vector3] = []
-	var W: Array[Dictionary] = []
-	var tri := PackedInt32Array()
-	for i in idx:
-		var key := pos[i].snappedf(0.00001)
-		if not ids.has(key):
-			ids[key] = P.size()
-			P.append(pos[i])
-			var w := {}
-			for k in nb:
-				if weights[i * nb + k] > 0.0:
-					w[bones[i * nb + k]] = weights[i * nb + k]
-			W.append(w)
-		tri.append(ids[key])
-	for level in levels + 1:
-		var N: Array[Vector3] = []
-		N.resize(P.size())
-		N.fill(Vector3.ZERO)
-		for t in range(0, tri.size(), 3):
-			var f := (P[tri[t + 2]] - P[tri[t]]).cross(P[tri[t + 1]] - P[tri[t]])
-			for k in 3:
-				N[tri[t + k]] += f
-		for i in N.size():
-			N[i] = N[i].normalized()
-		if level == levels:
-			return _skinned(P, N, W, tri, src.get_aabb(), nb)
-		var mids := {}
-		var out := PackedInt32Array()
-		for t in range(0, tri.size(), 3):
-			var m := []
-			for k in 3:
-				var i := tri[t + k]
-				var j := tri[t + (k + 1) % 3]
-				var key := Vector2i(mini(i, j), maxi(i, j))
-				if not mids.has(key):
-					mids[key] = P.size()
-					var p := (P[i] + P[j]) / 2.0
-					var bulge := (p - N[i] * (p - P[i]).dot(N[i]) + p - N[j] * (p - P[j]).dot(N[j])) / 2.0
-					P.append(p.lerp(bulge, 0.65))
-					var w := {}
-					for b in W[i]:
-						w[b] = w.get(b, 0.0) + W[i][b] / 2.0
-					for b in W[j]:
-						w[b] = w.get(b, 0.0) + W[j][b] / 2.0
-					W.append(w)
-				m.append(mids[key])
-			out.append_array([tri[t], m[0], m[2], m[0], tri[t + 1], m[1], m[2], m[1], tri[t + 2], m[0], m[1], m[2]])
-		tri = out
-	return null
 
 
 static func _skinned(P: Array[Vector3], N: Array[Vector3], W: Array[Dictionary], tri: PackedInt32Array, box: AABB, nb: int) -> ArrayMesh:

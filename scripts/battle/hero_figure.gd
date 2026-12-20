@@ -107,13 +107,7 @@ func hands(tone: String, reach := 0.6) -> void:
 ## Put on everything worn in assets/models/<name>/<name>.glb. Returns the loose items, by name.
 func forged(name: String) -> Dictionary:
 	var dir := "res://assets/models/%s/%s" % [name, name]
-	var mat: ShaderMaterial = HeroKit.once("forged%s%s" % [name, team.to_html()], func() -> Material:
-		var m := ShaderMaterial.new()
-		m.shader = load("res://assets/shaders/armor.gdshader")
-		m.set_shader_parameter("team", team)
-		for map in ["color", "orm", "mask", "normal"]:
-			m.set_shader_parameter(map + "_map", load("%s_%s.png" % [dir, map]))
-		return m)
+	var mat := HeroKit.baked(dir, team)
 	var parts: Dictionary = HeroKit.once("forged" + name, func() -> Dictionary:
 		var inst: Node = (load(dir + ".glb") as PackedScene).instantiate()
 		var out := {}

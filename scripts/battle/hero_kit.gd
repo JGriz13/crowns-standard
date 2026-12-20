@@ -33,6 +33,17 @@ static func once(key: String, make: Callable) -> Variant:
 
 # --- Materials ------------------------------------------------------------
 
+## The look of something baked by tools/blender: <base>_color.png and its companions, in team colour.
+static func baked(base: String, team: Color) -> ShaderMaterial:
+	return once("baked%s%s" % [base, team.to_html()], func() -> ShaderMaterial:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://assets/shaders/armor.gdshader")
+		m.set_shader_parameter("team", team)
+		for map in ["color", "orm", "mask", "normal"]:
+			m.set_shader_parameter(map + "_map", load("%s_%s.png" % [base, map]))
+		return m)
+
+
 static func matte(color: Color, rough := 0.8, bump := 0.5, scale := 6.0) -> StandardMaterial3D:
 	return once("matte%s%.2f%.2f%.1f" % [color.to_html(), rough, bump, scale], func() -> StandardMaterial3D:
 		var m := StandardMaterial3D.new()
