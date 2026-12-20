@@ -12,6 +12,25 @@ Godot_v4.7.2-stable_win64_console.exe --headless --path . -s tools/simulate.gd -
 - **ai20:** Tactical vs Greedy AI over every pairing, with the Tactical AI on each side once (20 matches).
 - `AI_DISABLE=threat,focus,...` switches individual AI behaviours off, for experiments.
 
+## Latest: Rogue, new movement, generated maps (20 Dec 2026)
+109 Tactical-vs-Tactical matches across all six lands, in two runs (60 before the last map tweak, 49 after):
+
+| | |
+|---|---|
+| Azure / Crimson wins | 53 / 56: moving first is not an advantage |
+| Average length | 14.5 rounds (was 17) |
+| Commanders (W-L) | Archmage 29-19, Marshal 29-19, Ember 20-23, Warden 17-21, Tactician 14-27 |
+| Tactical vs Easy AI | 29-6 (was 13-7): units now reposition after attacking |
+
+- **Wizard at 3 Movement:** still the top damage dealer (about 69 per match, against 70 at 4 Movement),
+  so slowing it was safe.
+- **Rogue:** high damage per activation (2.8, second to the Wizard) but it dies most often (about 20%
+  survive). The AI still takes risks with it that a careful player wouldn't.
+- **Ember Lord:** fixed by Burning blades. It went 4-20 with only +1 fire damage.
+- **Watch:** Grand Tactician is now the weakest Commander.
+
+Everything below is from earlier passes and includes the Cleric, who has since been replaced.
+
 ## History
 | Pass | Key changes | Draws | Avg rounds | Survivors | Commander spread |
 |---|---|---|---|---|---|

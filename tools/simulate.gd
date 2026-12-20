@@ -1,6 +1,7 @@
 extends SceneTree
 ## Headless AI-vs-AI match simulator, using the game's own BattleAI.
-##   Godot_console.exe --headless --path . -s tools/simulate.gd -- <out_dir> [balance|ai]
+##   Godot_console.exe --headless --path . -s tools/simulate.gd -- <out_dir> [balance|ai|ai20] [map seed]
+## Each match gets its own generated map, cycling through the biomes; map seed 0 = classic map.
 ##
 ## balance (default): tactical AI on both sides, one match per pairing of the five Commanders
 ##                    (10 matches; each Commander plays twice as Azure and twice as Crimson).
@@ -17,6 +18,7 @@ const MAX_ROUNDS := 30
 
 var b: Node
 var out_dir := ""
+var map_seed := 1
 var stats := {}
 var match_info := {}
 
@@ -29,7 +31,9 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	out_dir = args[0] if args.size() > 0 else "user://"
 	var mode: String = args[1] if args.size() > 1 else "balance"
+	map_seed = int(args[2]) if args.size() > 2 else 1
 	Engine.time_scale = 60.0
+	BattleGrid.visuals = false
 	var matches := []
 	if mode == "ai":
 		for i in 10:
@@ -65,6 +69,11 @@ func _play(index: int, m: Dictionary) -> void:
 	for f in OS.get_environment("AI_DISABLE").split(",", false):
 		for ai: BattleAI in ais:
 			ai.features[f] = false
+	if map_seed > 0:
+		var biomes := MapGen.BIOMES.keys()
+		var biome: String = biomes[(index + map_seed) % biomes.size()]
+		b.set_map(MapGen.build(biome, map_seed * 100 + index))
+	match_info["map"] = b.map_title()
 	b.start_battle(m["azure"], m["crimson"])
 	while b.state != b.State.GAME_OVER and b.round_num <= MAX_ROUNDS:
 		var t: int = b.team

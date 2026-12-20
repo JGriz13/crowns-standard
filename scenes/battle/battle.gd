@@ -1,8 +1,8 @@
 extends Node3D
-## Battle controller: rounds, alternating activations, command points, input,
+## Battle controller: rounds, alternating activations, each unit's points, input,
 ## ability resolution, victory.
 ##
-## Flow: each round both sides get fresh Command Points (MP + AP). Sides then alternate
+## Flow: each round every unit gets its own fresh points (Movement + Action). Sides then alternate
 ## activations: one unit acts, then one enemy unit acts, and so on. If one side runs out of
 ## units to activate, the other side activates its remaining units in a row. When every unit
 ## has activated, the round ends. The side that goes first alternates each round.
@@ -23,7 +23,7 @@ const BURN_DAMAGE := 3
 ## Starting army for the left side; the right side is mirrored.
 const ARMY := [
 	["ranger", Vector2i(2, 5)], ["wizard", Vector2i(1, 7)], ["paladin", Vector2i(2, 9)],
-	["cleric", Vector2i(1, 11)], ["druid", Vector2i(2, 12)],
+	["rogue", Vector2i(1, 11)], ["druid", Vector2i(2, 12)],
 ]
 
 const MOVE_COLOR := Color(0.3, 0.6, 1.0, 0.4)
@@ -56,6 +56,8 @@ var _ai: BattleAI = null
 var _ai_busy := false
 var _setup_team := 0
 var _last_mouse := Vector2(-1, -1)
+var _env: Environment
+var _sun: DirectionalLight3D
 var _targets: Array[Vector2i] = []
 var _range_layer: Node3D
 var _aoe_layer: Node3D
@@ -66,7 +68,8 @@ func _ready() -> void:
 	_build_environment()
 	grid = BattleGrid.new()
 	add_child(grid)
-	grid.generate()
+	grid.load_map(MapGen.classic())
+	TerrainView.light(grid.biome, _env, _sun)
 
 	rig = CameraRig.new()
 	add_child(rig)
@@ -84,16 +87,14 @@ func _ready() -> void:
 	hud.end_turn_pressed.connect(_on_end_pressed)
 	hud.ability_pressed.connect(_on_ability_button)
 	hud.mode_chosen.connect(_on_mode_chosen)
+	hud.map_chosen.connect(_on_map_chosen)
 	hud.roster_pressed.connect(_on_roster_pressed)
 	hud.archetype_chosen.connect(_on_archetype_chosen)
 	hud.restart_pressed.connect(func(): get_tree().reload_current_scene())
 
 	for t in 2:
 		for entry in ARMY:
-			var c: Vector2i = entry[1]
-			if t == 1:
-				c = Vector2i(BattleGrid.WIDTH - 1 - c.x, c.y)
-			_spawn(entry[0], t, c)
+			_spawn(entry[0], t, entry[1] if t == 0 else grid.twin(entry[1]))
 
 	hud.add_log("[b]Crown's Standard[/b]")
 	hud.show_mode_select()
@@ -101,10 +102,11 @@ func _ready() -> void:
 
 func _build_environment() -> void:
 	var env := Environment.new()
+	_env = env
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.06, 0.07, 0.1)
-	# A procedural sky isn't shown (the board floats on a dark backdrop) but lights the scene:
-	# soft bluish ambient from above, warm bounce from the horizon, and reflections on metal.
+	# The sky isn't shown, but it lights the scene and reflects in metal, water and ice.
+	# TerrainView.light() recolours it, the sun and the backdrop for each biome.
 	var sky := Sky.new()
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.32, 0.45, 0.7)
@@ -116,27 +118,29 @@ func _build_environment() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.75
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.05
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.15
 	env.ssao_enabled = true
 	env.ssao_radius = 0.8
-	env.ssao_intensity = 1.6
+	env.ssao_intensity = 2.2
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.1
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.1
+	env.adjustment_saturation = 1.0
 	env.adjustment_contrast = 1.05
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
+	_sun = sun
 	sun.rotation_degrees = Vector3(-52, 38, 0)
 	sun.light_color = Color(1.0, 0.94, 0.84)
 	sun.light_energy = 1.35
 	sun.shadow_enabled = true
-	sun.shadow_blur = 1.4
+	sun.shadow_blur = 1.2
+	sun.light_angular_distance = 0.6
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 70.0
 	add_child(sun)
@@ -167,7 +171,7 @@ func _process(_delta: float) -> void:
 	for u in units:
 		if u.bar == null:
 			continue
-		var head := u.global_position + Vector3(0, 1.55 if not u.is_summon() else 1.05, 0)
+		var head := u.global_position + Vector3(0, 1.85 if not u.is_summon() else 1.05, 0)
 		u.bar.visible = not cam.is_position_behind(head)
 		u.bar.position = cam.unproject_position(head) - Vector2(u.bar.size.x / 2.0, u.bar.size.y)
 
@@ -181,7 +185,38 @@ func _on_mode_chosen(mode: String) -> void:
 	if mode.begins_with("ai_"):
 		ai_teams = [false, true]
 		_ai = BattleAI.new(self, mode.trim_prefix("ai_"))
-	hud.show_setup(TEAM_NAMES[0], TEAM_COLORS[0])
+	hud.show_map_select()
+
+
+## biome: a MapGen.BIOMES key, "classic", "random" for any biome, or "again" for a new map in the
+## biome already showing.
+func _on_map_chosen(choice: String) -> void:
+	if state != State.SETUP:
+		return
+	var biome := choice
+	if choice == "random":
+		biome = MapGen.random_biome()
+	elif choice == "again":
+		biome = grid.biome
+	set_map(MapGen.build(biome, randi() % 10000))
+	hud.show_setup(TEAM_NAMES[_setup_team], TEAM_COLORS[_setup_team], map_title())
+
+
+func map_title() -> String:
+	var n: String = MapGen.BIOMES[grid.biome]["name"]
+	return "The Crossing (classic map)" if grid.map.has("classic") else "%s  #%d" % [n, grid.map["seed"]]
+
+
+## Swap the battlefield before the battle starts and put both armies back on their muster fields.
+func set_map(map: Dictionary) -> void:
+	grid.units.clear()
+	grid.load_map(map)
+	TerrainView.light(grid.biome, _env, _sun)
+	for i in units.size():
+		var c: Vector2i = ARMY[i % ARMY.size()][1]
+		var u := units[i]
+		grid.place_unit(u, c if u.team == 0 else grid.twin(c))
+		u.position = grid.cell_to_world(u.cell)
 
 
 func _on_archetype_chosen(id: String) -> void:
@@ -194,7 +229,7 @@ func _on_archetype_chosen(id: String) -> void:
 		archetypes[_setup_team] = keys[randi() % keys.size()]
 		_setup_team += 1
 	if _setup_team < 2:
-		hud.show_setup(TEAM_NAMES[_setup_team], TEAM_COLORS[_setup_team])
+		hud.show_setup(TEAM_NAMES[_setup_team], TEAM_COLORS[_setup_team], map_title())
 	else:
 		start_battle(archetypes[0], archetypes[1])
 
@@ -202,6 +237,7 @@ func _on_archetype_chosen(id: String) -> void:
 ## Begin the battle with the given Commanders. Also the entry point for tests and the simulator.
 func start_battle(arch0: String, arch1: String) -> void:
 	archetypes = [arch0, arch1]
+	hud.add_log("Battlefield: [b]%s[/b]" % map_title())
 	for t in 2:
 		hud.add_log("%s%s is led by the [b]%s[/b]." % [TEAM_NAMES[t], " (AI)" if ai_teams[t] else "",
 			Catalog.ARCHETYPES[archetypes[t]]["name"]])
@@ -248,9 +284,6 @@ func _start_round() -> void:
 			u.cooldowns[k] -= 1
 			if u.cooldowns[k] <= 0:
 				u.cooldowns.erase(k)
-		for z in zones:
-			if z["type"] == "sanctuary" and z["team"] == u.team and _in_zone(z, u.cell):
-				_heal(u, 2)
 		if grid.terrain[u.cell] == BattleGrid.Terrain.BURNING:
 			hud.add_log("%s's %s is caught in the flames." % [TEAM_NAMES[u.team], u.data["name"]])
 			_apply_damage(u, BURN_DAMAGE, SCHOOL_COLORS["fire"])
@@ -279,11 +312,18 @@ func walk_budget(u: Unit) -> int:
 	return 0 if u.statuses.has("rooted") else points_left(u)
 
 
-func _pay_walk(u: Unit, cost: int) -> void:
+## Where a unit can walk for `budget` points (default: everything it has left).
+func reach_for(u: Unit, budget := -1) -> Dictionary:
+	return grid.reachable(u.cell, walk_budget(u) if budget < 0 else budget, u.team,
+		u.data.get("stride", 1), u.has_trait("tumble"))
+
+
+## cost: points spent. effort: terrain effort walked (equals cost unless the unit has a stride).
+func _pay_walk(u: Unit, cost: int, effort: int) -> void:
 	var own := mini(u.move_left, cost)
 	u.move_left -= own
 	u.ap_left -= cost - own
-	u.moved += cost
+	u.moved += effort
 
 
 func _pay_action(u: Unit, cost: int) -> void:
@@ -554,7 +594,7 @@ func _select(u: Unit) -> void:
 	ability_id = ""
 	_targets.clear()
 	state = State.IDLE
-	reach = grid.reachable(u.cell, walk_budget(u), u.team)
+	reach = reach_for(u)
 	# Blue: paid with Movement alone. Amber: the walk would also use up Action Points. Once the
 	# unit has used its ability, spare Action has no other use, so everything is blue.
 	_clear(_range_layer)
@@ -593,7 +633,7 @@ func _update_hover(c: Vector2i) -> void:
 		hud.set_hover("")
 		return
 	_cursor.visible = true
-	_cursor.position = grid.cell_to_world(c) + Vector3(0, 0.03, 0)
+	_cursor.position = grid.cell_to_world(c) + Vector3(0, 0.08, 0)
 	var text := _describe_cell(c)
 	if state == State.TARGETING and c in _targets:
 		var ab: Dictionary = Catalog.ABILITIES[ability_id]
@@ -631,7 +671,7 @@ func _move(u: Unit, dest: Vector2i) -> void:
 	_commit(u)
 	var cost: int = reach["costs"][dest]
 	var path := grid.path_to(reach, dest)
-	_pay_walk(u, cost)
+	_pay_walk(u, cost, reach["effort"][dest])
 	state = State.BUSY
 	_clear(_range_layer)
 	_clear(_aoe_layer)
@@ -650,7 +690,7 @@ func _walk(u: Unit, path: Array) -> void:
 	for c: Vector2i in path:
 		var p := grid.cell_to_world(c)
 		tw.tween_callback(u.face.bind(p - prev))
-		tw.tween_property(u, "position", p, 0.24)
+		tw.tween_property(u, "position", p, 0.24 / u.data.get("stride", 1))
 		prev = p
 	await tw.finished
 	if is_instance_valid(u):
@@ -704,7 +744,7 @@ func _on_ability_pressed(id: String) -> void:
 	elif ab["target"] == "empty":
 		color = Color(0.7, 0.4, 1.0, 0.45)
 	elif ab["target"] == "tile":
-		color = Color(1.0, 1.0, 1.0, 0.28)  # white: distinct from Sanctuary gold and move blue
+		color = Color(1.0, 1.0, 1.0, 0.28)  # white: distinct from move blue and amber
 	_show_cells(_targets, color)
 	if _targets.is_empty():
 		hud.add_log("No valid targets for %s." % ab["name"])
@@ -726,7 +766,7 @@ func _can_use(u: Unit, id: String) -> String:
 		return "The %s has already activated this round." % u.data["name"]
 	if active_unit != null and active_unit != u:
 		return "The %s is mid-activation." % active_unit.data["name"]
-	if u.acted:
+	if u.acted and not ab.get("quick", false):
 		return "The %s has already used an ability this activation." % u.data["name"]
 	if u.cooldowns.has(id):
 		return "%s recharges in %d round(s)." % [ab["name"], u.cooldowns[id]]
@@ -759,7 +799,7 @@ func _valid_targets(u: Unit, id: String) -> Array[Vector2i]:
 		var other: Unit = grid.units.get(c)
 		match ab["target"]:
 			"enemy":
-				if other and other.team != u.team and not _hidden_by_fog(u.cell, c, ab):
+				if other and other.team != u.team and not _concealed(u.cell, c, ab):
 					out.append(c)
 			"ally":
 				if other and other.team == u.team:
@@ -783,9 +823,14 @@ func _los_blocked(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
 	return not grid.has_los(from, target)
 
 
-func _hidden_by_fog(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
+## Units in fog, and Hidden rogues, can only be targeted from 1 tile away. Blasts aimed at a tile
+## still catch them.
+func _concealed(from: Vector2i, target: Vector2i, ab: Dictionary) -> bool:
 	if ab.get("kind", "") == "melee" or BattleGrid.dist(from, target) <= 1:
 		return false
+	var t: Unit = grid.units.get(target)
+	if t != null and t.statuses.has("hidden"):
+		return true
 	for z in zones:
 		if z["type"] == "fog" and _in_zone(z, target):
 			return true
@@ -796,7 +841,8 @@ func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
 	_commit(u)
 	var ab: Dictionary = Catalog.ABILITIES[id]
 	_pay_action(u, ab["cost"])
-	u.acted = true
+	if not ab.get("quick", false):
+		u.acted = true
 	var cd := _cooldown_of(ab)
 	if cd > 0:
 		u.cooldowns[id] = cd
@@ -813,6 +859,8 @@ func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
 		for o in units:
 			before[o] = [o.hp + o.shield, o.hp, o.team]
 	await _resolve(u, ab, c, id)
+	if is_instance_valid(u) and ab.get("status", "") != "hidden":
+		_reveal(u)
 	if not before.is_empty():
 		ability_used.emit(u, id, before)
 	_after_action(u)
@@ -887,9 +935,15 @@ func _resolve(u: Unit, ab: Dictionary, c: Vector2i, id := "") -> void:
 			if what != "":
 				changed[what] += 1
 		if changed["ignited"] > 0:
-			hud.add_log("The forest catches fire!")
+			hud.add_log("The %s catches fire!" % grid.terrain_name(BattleGrid.Terrain.FOREST))
 		if changed["melted"] > 0:
 			hud.add_log("The ice melts into water.")
+
+
+func _reveal(u: Unit) -> void:
+	if u.statuses.erase("hidden"):
+		u.refresh()
+		_float(u, "Revealed!", Color(0.8, 0.75, 0.9))
 
 
 ## Every non-basic ability waits at least MIN_COOLDOWN rounds, so it can't be used two activations running.
@@ -915,16 +969,7 @@ func _summon_wolves(u: Unit) -> void:
 
 
 func _add_zone(type: String, center: Vector2i, radius: int, t: int, turns: int) -> void:
-	var node := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	var side := radius * 2 + 1 - 0.1
-	var h := 1.4 if type == "fog" else 0.08
-	box.size = Vector3(side, h, side)
-	node.mesh = box
-	var col := Color(0.85, 0.88, 0.9, 0.35) if type == "fog" else Color(1.0, 0.85, 0.3, 0.3)
-	node.material_override = Mats.color(col, type == "sanctuary")
-	add_child(node)
-	node.position = Vector3(center.x, grid.top_y(center) + h / 2.0, center.y)
+	var node := Fx.fog(self, grid.cell_to_world(center), radius + 0.5)
 	zones.append({"type": type, "center": center, "radius": radius, "team": t, "turns": turns, "node": node})
 
 
@@ -936,8 +981,6 @@ func _in_zone(z: Dictionary, c: Vector2i) -> bool:
 
 func _armor(u: Unit) -> int:
 	var a: int = u.data["armor"]
-	if u.statuses.has("faith"):
-		a += 2
 	if archetypes[u.team] != "" and Catalog.ARCHETYPES[archetypes[u.team]].has("armor_bonus"):
 		for o in units:
 			if o != u and o.team == u.team and BattleGrid.dist(o.cell, u.cell) <= 1:
@@ -952,10 +995,14 @@ func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 	var arch: Dictionary = Catalog.ARCHETYPES[archetypes[att.team]]
 	if ab.get("school", "") == "fire":
 		d += arch.get("fire_bonus", 0)
+	if kind == "melee":
+		d += arch.get("melee_bonus", 0)
 	if arch.has("flank_melee") and _flanked(att, t, arch["flank_range"]):
 		d += arch["flank_melee"] if kind == "melee" else arch["flank_ranged"]
 	if kind == "melee" and arch.has("charge_bonus") and att.moved >= 3:
 		d += arch["charge_bonus"]
+	if ab.has("sneak") and (att.statuses.has("hidden") or _flanked(att, t)):
+		d += ab["sneak"]
 	if kind != "melee":
 		d += maxi(0, grid.height[att.cell] - grid.height[t.cell])
 	if grid.terrain[t.cell] == BattleGrid.Terrain.ICE:
@@ -984,18 +1031,12 @@ func _terrain_armor(att: Unit, t: Unit, ab: Dictionary) -> Array[String]:
 	return out
 
 
-## Flat damage reduction from sanctuaries and paladin auras.
+## Flat damage reduction from a paladin's aura.
 func _defense_bonus(t: Unit) -> int:
-	var b := 0
-	for z in zones:
-		if z["type"] == "sanctuary" and z["team"] == t.team and _in_zone(z, t.cell):
-			b += 1
-			break
 	for p in units:
 		if p.team == t.team and p.has_trait("aura") and BattleGrid.dist(p.cell, t.cell) <= 1:
-			b += 1
-			break
-	return b
+			return 1
+	return 0
 
 
 func _flanked(att: Unit, t: Unit, within := 1) -> bool:
@@ -1022,6 +1063,7 @@ func _apply_damage(t: Unit, amount: int, color: Color) -> void:
 	var text := "-%d" % amount
 	if absorbed > 0:
 		text += " (%d blocked)" % absorbed
+	_reveal(t)
 	_float(t, text, color)
 	Fx.burst(self, t.position + Vector3(0, 0.7, 0), color if amount > 0 else Color(0.5, 0.85, 1.0), 14, 2.2, 0.07, 0.4)
 	if t.hp <= 0:
@@ -1084,8 +1126,16 @@ func _after_action(u: Unit) -> void:
 		return
 	_select(u)
 	# Nothing left for this unit to do: end its activation automatically.
-	if u.acted and reach["costs"].is_empty():
+	if u.acted and reach["costs"].is_empty() and not _has_quick(u):
 		_end_activation()
+
+
+## True if the unit can still use a quick ability, such as Vanish after an attack.
+func _has_quick(u: Unit) -> bool:
+	for id: String in u.data["abilities"]:
+		if Catalog.ABILITIES[id].get("quick", false) and _can_use(u, id) == "":
+			return true
+	return false
 
 
 # --- Presentation ---------------------------------------------------------
@@ -1102,6 +1152,8 @@ func _refresh_all() -> void:
 		hud.clear_points()
 	_update_end_button()
 	_update_roster()
+	if grid.view:
+		grid.view.fade_around(grid.units)
 	for u in units:
 		u.set_state_look(u.activated, u == active_unit or (u == selected and u.team == team and not u.activated))
 		u.refresh()
@@ -1136,8 +1188,8 @@ func _update_end_button() -> void:
 		hud.set_end_button("%s is acting..." % TEAM_NAMES[team] if state != State.GAME_OVER else "Battle over", false, false)
 		return
 	if active_unit != null:
-		var spent := active_unit.acted and walk_budget(active_unit) == 0
-		hud.set_end_button("End %s's activation" % active_unit.data["name"], true, spent or (active_unit.acted and reach.get("costs", {}).is_empty()))
+		var spent: bool = active_unit.acted and reach.get("costs", {}).is_empty() and not _has_quick(active_unit)
+		hud.set_end_button("End %s's activation" % active_unit.data["name"], true, spent)
 	elif selected and selected.team == team and not selected.activated:
 		hud.set_end_button("Hold %s (skip)" % selected.data["name"], true, false)
 	else:
@@ -1171,7 +1223,9 @@ func _ability_rows(u: Unit) -> Array:
 	for id: String in u.data["abilities"]:
 		var ab: Dictionary = Catalog.ABILITIES[id]
 		var label := "%s   (%d AP)" % [ab["name"], ab["cost"]]
-		if u.team == team and not u.activated and not u.acted and u.ap_left < ab["cost"] and points_left(u) >= ab["cost"]:
+		if ab.get("quick", false):
+			label += "   Quick"
+		elif u.team == team and not u.activated and not u.acted and u.ap_left < ab["cost"] and points_left(u) >= ab["cost"]:
 			label = "%s   (%d AP, uses %d Movement)" % [ab["name"], ab["cost"], ab["cost"] - u.ap_left]
 		if u.charges.has(id):
 			label += "   %d/%d left" % [u.charges[id], ab["charges"]]
@@ -1192,7 +1246,7 @@ func _ability_rows(u: Unit) -> Array:
 func _describe_cell(c: Vector2i) -> String:
 	var info: Dictionary = BattleGrid.INFO[grid.terrain[c]]
 	var h: int = grid.height[c]
-	var s: String = info["name"]
+	var s: String = grid.terrain_name(grid.terrain[c])
 	if h > 0:
 		s += "  (high ground +%d)" % h
 	elif h < 0:
@@ -1243,7 +1297,8 @@ func _make_marker(c: Vector2i, color: Color, parent: Node3D, on_top := false) ->
 	m.mesh = plane
 	m.material_override = Mats.overlay(color, true, on_top)
 	parent.add_child(m)
-	m.position = grid.cell_to_world(c) + Vector3(0, 0.02, 0)
+	m.position = grid.cell_to_world(c) + Vector3(0, 0.07, 0)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return m
 
 
@@ -1381,7 +1436,9 @@ func _ability_vfx(u: Unit, id: String, c: Vector2i) -> void:
 			Fx.flash(self, u.position + Vector3(0, 1.0, 0), Color(0.65, 0.45, 1.0), 3.0, 3.0)
 		"fog_cloud":
 			Fx.smoke(self, at + Vector3(0, 0.5, 0), Color(0.8, 0.82, 0.85), 30, 1.3)
-		"sanctuary", "shield_of_faith", "lay_on_hands":
+		"lay_on_hands":
 			Fx.burst(self, at + Vector3(0, 0.2, 0), Color(1.0, 0.88, 0.45), 30, 1.3, 0.07, 1.1, true)
+		"vanish":
+			Fx.smoke(self, u.position + Vector3(0, 0.5, 0), Color(0.2, 0.17, 0.25), 22, 0.5)
 		"arcane_shield":
 			Fx.burst(self, at + Vector3(0, 0.7, 0), Color(0.45, 0.85, 1.0), 30, 1.8, 0.07, 0.7)

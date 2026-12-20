@@ -12,7 +12,7 @@ Ranges are in tiles, counting diagonals as 1 ("r2–6" = 2 to 6 tiles away).
 3. **Each unit activates once per round**, whenever its owner chooses. When a side has no ready
    units left, the other side activates its remaining units back-to-back.
 4. The round ends when every unit has activated. Then zones and fires tick down and the next round
-   starts: cooldowns tick, Sanctuary heals, burning ground deals damage, and every unit's points refill.
+   starts: cooldowns tick, burning ground deals damage, and every unit's points refill.
 
 **One activation = one unit:**
 - Walk (paying its own points per tile) and use **one ability** (paying its AP cost), in any order.
@@ -41,7 +41,7 @@ impassable.
 **Cooldowns:** every ability except basic attacks has a cooldown of at least **2 rounds**, so it
 can't be used on the unit's next activation. Cooldowns tick at the start of each round.
 Basic attacks (no cooldown): Strike, Mace, Bite, Shoot, Magic Missile, Thorn Lash.
-**Charges** (uses per battle): Heal ×3, Lay on Hands ×2, Sanctuary ×2.
+**Charges** (uses per battle): Lay on Hands ×2.
 
 ## 2. Damage, in order
 1. Base damage
@@ -50,10 +50,10 @@ Basic attacks (no cooldown): Strike, Mace, Bite, Shoot, Magic Missile, Thorn Las
 4. \+ Swift Marshal Charge (+2 melee, if the attacker spent 3+ movement this activation)
 5. \+ height advantage (ranged and spells only: +1 per level the attacker stands above the target)
 6. \+ 2 if the target stands on **ice**
-7. − **Armor**: base armor, +2 Shield of Faith, +1 Iron Warden shield wall, +1 cover (ranged and
+7. − **Armor**: base armor, +1 Iron Warden shield wall, +1 cover (ranged and
    spells), +1 if the target stands higher than the attacker. **Magic Missile skips this whole step.**
-8. − 1 if the target is in its own side's **Sanctuary**; − 1 if a friendly **Paladin** is within 1
-   tile (the Paladin's own aura covers itself). Magic Missile does **not** skip these.
+8. − 1 if a friendly **Paladin** is within 1 tile (its own aura covers itself). Magic Missile does
+   **not** skip this.
 9. Minimum 1. Arcane Shield absorbs damage before HP.
 
 **Cover:** a target standing in a forest, or directly behind a forest tile from the attacker's
@@ -70,38 +70,41 @@ This applies to both sides, and area spells aimed at a tile still hit inside it.
 | Commander | Effect | Notes from play and simulation |
 |---|---|---|
 | **Swift Marshal** | +1 Movement for every unit (summons too). **Charge:** melee +2 after spending 3+ movement this activation | Speed adds up over a game. Charge mostly helps the Paladin and wolves |
-| **Archmage Regent** | +1 Action for every unit. +1 range on **spells**: Magic Missile, Fireball, Thorn Lash, Entangle | Doesn't extend Heal, Arcane Shield, Teleport, Sanctuary or Fog (they aren't tagged as spells) |
-| **Ember Lord** | Fireball +1 damage | Burning ground stays a flat 3, unboosted. Narrow; went 1–3 in the last simulation |
+| **Archmage Regent** | +1 Action for every unit. +1 range on **spells**: Magic Missile, Fireball, Thorn Lash, Entangle | Doesn't extend Arcane Shield, Teleport or Fog (they aren't tagged as spells) |
+| **Ember Lord** | Burning blades: fire damage +2 and melee attacks +1 | Melee bonus covers the Paladin, Rogue and wolves |
 | **Grand Tactician** | Flanking: another of your units within 2 tiles of the target → melee +2, ranged or spell +1. Works on every target of an area attack | Rarely matters today because there's so little melee. A Rogue would make it shine |
-| **Iron Warden** | Shield wall: +1 Armor while next to another of your units (wolves count) | Stacks with Shield of Faith, cover and high ground: a big part of the slog |
+| **Iron Warden** | Shield wall: +1 Armor while next to another of your units (wolves count) | Stacks with cover and high ground: a big part of the slog |
 
 ## 4. Units
 
-### Paladin — 22 HP · Armor 2 · Speed 4
+### Paladin — 22 HP · Armor 2 · Movement 3
 | Ability | AP | Range | Effect | Cooldown | Notes |
 |---|---|---|---|---|---|
 | Strike | 1 | 1 | 4 damage (melee) | — | Gets Flank and Charge bonuses |
 | Divine Smite | 3 | 1 | 7 radiant (melee) | 2 | The game's biggest single hit |
 | Lay on Hands | 2 | 1 (or self) | Heal 8 | 3 | **2 per battle** |
-| *Aura of Protection* | trait | 1 | Allies within 1, including itself, take −1 damage | | Stacks with Sanctuary |
+| *Aura of Protection* | trait | 1 | Allies within 1, including itself, take −1 damage | | |
 
-### Wizard — 15 HP · Armor 1 · Speed 4
+### Wizard — 15 HP · Armor 1 · Movement 3
 | Ability | AP | Range | Effect | Cooldown | Notes |
 |---|---|---|---|---|---|
-| Magic Missile | 1 | 6 | 3 arcane, **ignores all armor** | — | Still reduced by Sanctuary and Aura, absorbed by shields; blocked by fog; needs line of sight |
-| Fireball | 3 | 2–5 | 5 fire to **everyone** in a 3×3, **allies included** | 2 | Ignites forests (burn for 2 rounds, 3 damage at round start) and melts ice into water. Ember Lord +1 |
+| Magic Missile | 1 | 6 | 3 arcane, **ignores all armor** | — | Still reduced by Aura, absorbed by shields; blocked by fog; needs line of sight |
+| Fireball | 3 | 2–5 | 5 fire to **everyone** in a 3×3, **allies included** | 2 | Ignites forests (burn for 2 rounds, 3 damage at round start) and melts ice into water. Ember Lord +2 |
 | Arcane Shield | 2 | 4 (or self) | Absorbs the next 6 damage | 2 | Stacks if recast. Doesn't expire |
 | Teleport | 3 | 6 | Move to any empty tile within line of sight | 3 | **Works while rooted**. Uses up the ability for the activation |
 
-### Cleric — 16 HP · Armor 1 · Speed 4 *(candidate for replacement)*
+### Rogue — 16 HP · Armor 1 · Movement 4 (8 tiles)
 | Ability | AP | Range | Effect | Cooldown | Notes |
 |---|---|---|---|---|---|
-| Mace | 1 | 1 | 3 (melee) | — | Almost never used |
-| Heal | 2 | 3 | Heal 6 | 2 | **3 per battle** |
-| Sanctuary | 3 | 3 | 3×3 zone for 2 rounds: your units inside heal 2 each round and take −1 damage | 3 | **2 per battle** |
-| Shield of Faith | 2 | 3 | +2 Armor for 2 rounds | 2 | **No limit**. Most-cast ability in every simulation, and the biggest cause of 1-damage hits |
+| Stab | 1 | 1 | 4 damage (melee) | — | Gets Flank, Charge and Ember bonuses |
+| Sneak Attack | 2 | 1 | 4 damage, **+4** if the Rogue is Hidden or another of your units is next to the target | 2 | |
+| Vanish | 1 | self | **Hidden** until the end of next round: can't be targeted from more than 1 tile away | 3 | **Quick:** doesn't use up the Rogue's ability for the turn, so it can come before or after an attack |
+| *Fleet-footed* | trait | | Walks 2 tiles per Movement Point (halves round up) | | Rough ground and climbing count double, as usual, before halving |
+| *Tumble* | trait | | Moves through enemies | | Can't stop on them |
 
-### Ranger — 14 HP · Armor 0 · Speed 5
+Attacking or taking damage reveals a Hidden Rogue. Area attacks aimed at a tile still hit it.
+
+### Ranger — 14 HP · Armor 0 · Movement 6
 | Ability | AP | Range | Effect | Cooldown | Notes |
 |---|---|---|---|---|---|
 | Shoot | 1 | 2–6 | 3 (ranged) | — | +1 range from high ground. Cover applies. Can't shoot adjacent targets |
@@ -109,14 +112,14 @@ This applies to both sides, and area spells aimed at a tile still hit inside it.
 | Fog Cloud | 2 | 5 | 3×3 fog for 2 rounds | 3 | Shuts down ranged and spell focus. Melee ignores it |
 | *Disengage* | trait | | When an enemy finishes a move next to it, it hops 1 tile away (prefers high ground) | 2 | Not while rooted. Free; costs no points |
 
-### Druid — 16 HP · Armor 1 · Speed 4
+### Druid — 16 HP · Armor 1 · Movement 4
 | Ability | AP | Range | Effect | Cooldown | Notes |
 |---|---|---|---|---|---|
 | Thorn Lash | 1 | 5 | 3 nature (spell) | — | |
 | Entangle | 2 | 4 | 3×3, enemies only: 2 damage and **Rooted**: no movement during their next activation | 2 | Rooting a unit that has already acted this round carries over to its next activation. Doesn't stop attacks or Teleport |
 | Summon Wolves | 3 | self | 2 wolves on free adjacent tiles | 4 | No cap on how many wolves exist |
 
-### Wolf (summon) — 6 HP · Armor 0 · Speed 5
+### Wolf (summon) — 6 HP · Armor 0 · Movement 5
 | Ability | AP | Range | Effect | Notes |
 |---|---|---|---|---|
 | Bite | 1 | 1 | 3 (melee) | Gets Flank and Charge bonuses |
@@ -133,18 +136,3 @@ This applies to both sides, and area spells aimed at a tile still hit inside it.
 - **Proposal: one pack activation.** Activating one wolf activates every wolf you own: each can
   move and bite, each paying its own MP and AP. That removes the tempo inflation and the busywork,
   and the pack acts together the way a pack should. I'd do it.
-
-## 6. Why it feels slow, and where the Rogue fits
-- **The slog comes from damage reduction, not healing.** Shield of Faith (+2, uncapped), shield
-  wall, cover, high ground, Sanctuary and Aura all stack against base damage of 3–5. The heal caps
-  already work.
-- **Flanking is starved.** The Paladin and wolves are the only real melee, so Grand Tactician has
-  little to work with.
-- **A rough Rogue to start from:** about 14 HP, Armor 1, Speed 5.
-  - Sneak Attack: +3 damage when flanking or attacking from Hidden.
-  - Vanish: Hidden (can't be targeted from more than 1 tile away) until it attacks.
-  - Tumble: move through enemy-occupied tiles.
-
-  "Hidden" works in two-player mode and against the AI without hiding anything on screen.
-- **Cheap fixes that work either way:** Shield of Faith → +1 (or remove it with the Cleric),
-  and cap total bonus Armor at +2.

@@ -11,20 +11,22 @@ extends RefCounted
 ##                targets and on enemies that haven't acted yet, and Teleport escapes.
 
 const ROLE := {"paladin": "melee", "wolf": "melee", "ranger": "ranged", "wizard": "caster",
-	"druid": "caster", "cleric": "support"}
-const VALUE := {"wizard": 1.3, "cleric": 1.3, "ranger": 1.1, "druid": 1.1, "paladin": 1.0, "wolf": 0.5}
+	"druid": "caster", "rogue": "melee"}
+const VALUE := {"wizard": 1.3, "rogue": 1.2, "ranger": 1.1, "druid": 1.1, "paladin": 1.0, "wolf": 0.5}
 const MP_WEIGHT := 0.05  # tie-breaker: prefer shorter walks (points are per unit and refill each round)
 const AP_WEIGHT := 0.1   # tie-breaker: prefer cheaper abilities
 ## How much each role cares about standing where enemies can hit it.
-const FRAGILITY := {"melee": 0.35, "ranged": 1.0, "caster": 1.0, "support": 1.0}
+const FRAGILITY := {"paladin": 0.35, "wolf": 0.14, "rogue": 0.7, "ranger": 1.0, "wizard": 1.0, "druid": 1.0}
 
 var b: Node  # the battle
 var level := "tactical"
 ## Individual tactical behaviours, switchable for testing (tools/simulate.gd reads AI_DISABLE).
 ## act_first (hit-and-run) is off: it lowered the win rate in 20-game tests, though those were
-## run when the army shared one Movement pool, so it may be worth testing again.
+## run when the army shared one Movement pool. "reposition" replaces it: after acting, a unit
+## spends whatever points it has left to walk somewhere better.
 var features := {"threat": true, "act_first": false, "focus": true, "save_heals": true,
-	"teleport": true}
+	"teleport": true, "reposition": true}
+var _exposure := 1.0    # scales threat while planning: below 1 for a unit that can still slip away
 var _threat := {}       # cell -> damage enemies could deal there next round
 
 
@@ -78,6 +80,18 @@ func take_activation() -> Dictionary:
 				await b._use_ability(u, a["id"], a["cell"])
 				did = true
 
+	# A quick ability (Vanish) comes on top of everything else, before slipping away.
+	if _still_mine(u, t, start_round):
+		for id: String in u.data["abilities"]:
+			if Catalog.ABILITIES[id].get("quick", false) and b._can_use(u, id) == "" and _threatened(u):
+				await b._use_ability(u, id, u.cell)
+				did = true
+				break
+	if _on("reposition") and _still_mine(u, t, start_round) and u.acted:
+		var spot := _better_spot(u)
+		if spot != u.cell:
+			b._select(u)
+			await b._move(u, spot)
 	if _still_mine(u, t, start_round):
 		b._end_activation()
 	return {"unit": u.type_id, "held": not did}
@@ -89,12 +103,26 @@ func _still_mine(u: Unit, t: int, start_round: int) -> bool:
 		and u in b.units and not u.activated and b.team == t
 
 
+## The best place to stand within the points a unit still has after acting.
+func _better_spot(u: Unit) -> Vector2i:
+	var origin := u.cell
+	var best := origin
+	var best_s := _pos_score(u, true) + 0.5
+	for d: Vector2i in b.reach_for(u)["costs"]:
+		b.grid.move_unit(u, d)
+		var s := _pos_score(u, true)
+		if s > best_s:
+			best_s = s
+			best = d
+	b.grid.move_unit(u, origin)
+	return best
+
+
 # --- Planning -------------------------------------------------------------
 
 func _best_plan(u: Unit) -> Dictionary:
-	var t := u.team
 	var origin := u.cell
-	var reach: Dictionary = b.grid.reachable(origin, b.walk_budget(u), t)
+	var reach: Dictionary = b.reach_for(u)
 	var dests := {origin: 0}
 	dests.merge(reach["costs"])
 	var base := _pos_score(u)
@@ -104,13 +132,19 @@ func _best_plan(u: Unit) -> Dictionary:
 	for d: Vector2i in dests:
 		b.grid.move_unit(u, d)
 		# Pay for the walk while planning, so only abilities still affordable afterwards count.
-		b._pay_walk(u, dests[d])
+		b._pay_walk(u, dests[d], reach["effort"].get(d, 0))
 		var move_score: float = _pos_score(u) - base - dests[d] * MP_WEIGHT
 		pos[d] = move_score
 		var score := move_score
 		var a := _best_ability(u, _on("teleport") and d == origin)
 		if not a.is_empty() and a["value"] > 0.0:
 			score += a["value"]
+			if u.type_id == "rogue" and _on("reposition"):
+				# Points left after the stab let it vanish or run, so standing there is less risky.
+				var spare: int = b.points_left(u) - Catalog.ABILITIES[a["id"]]["cost"]
+				_exposure = 0.3 if spare >= 2 else (0.6 if spare == 1 else 1.0)
+				score += _pos_score(u) - base - dests[d] * MP_WEIGHT - move_score
+				_exposure = 1.0
 		if score > best["score"]:
 			best = {"unit": u, "dest": d, "ability": a, "order": "move_first", "score": score}
 		u.move_left = points[0]
@@ -138,7 +172,7 @@ func _best_plan(u: Unit) -> Dictionary:
 func _best_ability(u: Unit, allow_teleport: bool) -> Dictionary:
 	var best := {}
 	for id: String in u.data["abilities"]:
-		if b._can_use(u, id) != "":
+		if b._can_use(u, id) != "" or Catalog.ABILITIES[id].get("quick", false):
 			continue
 		var ab: Dictionary = Catalog.ABILITIES[id]
 		if id == "teleport":
@@ -186,7 +220,7 @@ func _candidate_targets(u: Unit, ab: Dictionary) -> Array[Vector2i]:
 				var d := BattleGrid.dist(u.cell, o.cell)
 				if d < min_r or d > max_r:
 					continue
-				if want_enemy and b._hidden_by_fog(u.cell, o.cell, ab):
+				if want_enemy and b._concealed(u.cell, o.cell, ab):
 					continue
 				if b._los_blocked(u.cell, o.cell, ab):
 					continue
@@ -247,19 +281,12 @@ func _ability_value(u: Unit, ab: Dictionary, c: Vector2i) -> float:
 				v += heal_v
 		if ab.has("shield") and not enemy and _threatened(t):
 			v += 3.5 if t.shield == 0 else 0.5
-		if ab.get("status", "") == "faith" and not enemy and not t.statuses.has("faith") and _threatened(t):
-			v += 3.0
 		if ab.get("status", "") == "rooted" and enemy and not t.statuses.has("rooted"):
 			var root_v := 2.5 if not t.activated else 1.5
 			if _on("focus") and ROLE[t.type_id] == "melee" and not t.activated:
 				root_v = 3.5
 			v += root_v
 	match ab.get("zone", ""):
-		"sanctuary":
-			for cell in cells:
-				var t: Unit = b.grid.units.get(cell)
-				if t and t.team == u.team:
-					v += 1.2 + (1.0 if t.hp < t.max_hp else 0.0)
 		"fog":
 			for cell in cells:
 				var t: Unit = b.grid.units.get(cell)
@@ -296,7 +323,9 @@ func _threatened_by_ranged(t: Unit) -> bool:
 
 
 ## How much a unit likes standing where it currently is.
-func _pos_score(u: Unit) -> float:
+## after_acting: judging where to end up once the ability is spent, so closing in for its own
+## sake is worth less and a fragile fighter backs off.
+func _pos_score(u: Unit, after_acting := false) -> float:
 	var dmin := 99
 	var melee_near := 0
 	for o: Unit in b.units:
@@ -312,7 +341,11 @@ func _pos_score(u: Unit) -> float:
 	var terr: int = b.grid.terrain[u.cell]
 	match role:
 		"melee":
-			s -= dmin * 1.0
+			if u.type_id == "rogue":
+				# Lurks within a dash of the enemy rather than leading the charge.
+				s -= absf(dmin - (6 if after_acting else 5)) * 0.8
+			else:
+				s -= dmin * 1.0
 		"ranged", "caster":
 			var ideal := 5 if role == "ranged" else 4
 			s -= absf(dmin - ideal) * 0.8
@@ -320,14 +353,6 @@ func _pos_score(u: Unit) -> float:
 			s -= melee_near * 2.5
 			if terr == BattleGrid.Terrain.FOREST:
 				s += 0.5
-		"support":
-			var dally := 99
-			for o: Unit in b.units:
-				if o != u and o.team == u.team and not o.is_summon():
-					dally = mini(dally, BattleGrid.dist(o.cell, u.cell))
-			s -= absf(dally - 2) * 0.5
-			s -= absf(dmin - 5) * 0.6
-			s -= melee_near * 2.5
 	if terr == BattleGrid.Terrain.ICE:
 		s -= 1.0
 	if terr == BattleGrid.Terrain.BURNING:
@@ -341,7 +366,7 @@ func _pos_score(u: Unit) -> float:
 			thr += BattleGrid.INFO[terr].get("damage", 3)
 		if thr > 0.0:
 			var pool := float(u.hp + u.shield)
-			var frag: float = FRAGILITY[role] * (0.4 if u.is_summon() else 1.0)
+			var frag: float = FRAGILITY[u.type_id] * _exposure * (0.5 if u.statuses.has("hidden") else 1.0)
 			s -= minf(thr * 0.35, pool) * VALUE[u.type_id] * frag
 			if thr * 0.6 >= pool:
 				s -= 3.0 * VALUE[u.type_id] * frag  # likely to die here
@@ -374,7 +399,7 @@ func _threat_map(t: int) -> Dictionary:
 		if dmg == 0:
 			continue
 		var cells := {}
-		var reach: Dictionary = b.grid.reachable(e.cell, b.speed_of(e) + b.action_of(e) - 1, e.team)  # longest walk that still leaves 1 point to attack
+		var reach: Dictionary = b.reach_for(e, b.speed_of(e) + b.action_of(e) - 1)  # longest walk that still leaves 1 point to attack
 		var spots: Array = reach["costs"].keys()
 		spots.append(e.cell)
 		for s: Vector2i in spots:

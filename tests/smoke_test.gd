@@ -49,13 +49,13 @@ func _run() -> void:
 	b.start_battle("marshal", "ember")
 	check(b.round_num == 1 and b.team == 0, "Round 1: Azure activates first")
 	check(find(0, "paladin").ap_left == 2 and find(0, "wizard").ap_left == 2, "Every unit has its own 2 Action Points")
-	check(find(0, "paladin").move_left == 5 and find(1, "paladin").move_left == 4, "Swift Marshal gives +1 speed")
+	check(find(0, "paladin").move_left == 4 and find(1, "paladin").move_left == 3, "Swift Marshal gives +1 speed")
 
 	# Moving commits the activation to that unit.
 	var pal := find(0, "paladin")
 	b._select(pal)
 	await b._move(pal, Vector2i(3, 10))
-	check(pal.cell == Vector2i(3, 10) and pal.move_left == 4 and find(0, "wizard").move_left == 5 and b.active_unit == pal, "Walking spends only the paladin's own Movement; it becomes the active unit")
+	check(pal.cell == Vector2i(3, 10) and pal.move_left == 3 and find(0, "wizard").move_left == 4 and b.active_unit == pal, "Walking spends only the paladin's own Movement; it becomes the active unit")
 	check(b._can_use(find(0, "wizard"), "magic_missile") != "", "Other units can't act mid-activation")
 
 	var rr := find(1, "ranger")
@@ -72,11 +72,11 @@ func _run() -> void:
 	check(b.team == 0 and find(1, "druid").activated, "Crimson's druid holds; play alternates back to Azure")
 
 	# Ranger disengages when an enemy steps adjacent.
-	var cleric := find(0, "cleric")
+	var rogue := find(0, "rogue")
 	var before := rr.cell
-	b._select(cleric)
-	await b._move(cleric, Vector2i(3, 11))
-	check(rr.cell != before and BattleGrid.dist(rr.cell, cleric.cell) >= 2, "Enemy ranger disengages from the cleric")
+	b._select(rogue)
+	await b._move(rogue, Vector2i(3, 11))
+	check(rr.cell != before and BattleGrid.dist(rr.cell, rogue.cell) >= 2, "Enemy ranger disengages from the rogue")
 	check(rr.cooldowns.get("disengage", 0) == Catalog.DISENGAGE_COOLDOWN, "Disengage goes on cooldown")
 	b._end_activation()
 	hold(find(1, "wizard"))
@@ -87,7 +87,7 @@ func _run() -> void:
 	check(Vector2i(3, 8) in b._valid_targets(wiz, "fireball"), "Fireball can target the forest at range 2")
 	await b._use_ability(wiz, "fireball", Vector2i(3, 8))
 	check(b.grid.terrain[Vector2i(3, 8)] == BattleGrid.Terrain.BURNING, "Fireball sets the forest ablaze")
-	check(wiz.ap_left == 0 and wiz.move_left == 4 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3: both Action Points plus 1 borrowed Movement; 2-round cooldown")
+	check(wiz.ap_left == 0 and wiz.move_left == 3 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3: both Action Points plus 1 borrowed Movement; 2-round cooldown")
 	b._end_activation()
 
 	# Cover halves ranged damage.
@@ -105,7 +105,7 @@ func _run() -> void:
 	check(g.has_cover(Vector2i(10, 5), Vector2i(10, 0)), "A unit just behind a forest has cover")
 	check(not g.has_cover(Vector2i(2, 5), Vector2i(6, 5)), "No cover in the open")
 	var br := find(0, "ranger")
-	var tgt := find(1, "cleric")
+	var tgt := find(1, "rogue")
 	var saved := [br.cell, tgt.cell]
 	g.move_unit(br, Vector2i(2, 4))
 	g.move_unit(tgt, Vector2i(6, 4))
@@ -137,25 +137,56 @@ func _run() -> void:
 		if not ab.get("basic", false) and b._cooldown_of(ab) < Catalog.MIN_COOLDOWN:
 			check(false, "%s should have a cooldown" % id)
 
-	# Heal charges: three per battle.
-	var rcl := find(1, "cleric")
-	check(rcl.charges.get("heal", 0) == 3, "Clerics start with 3 heals")
-	rcl.charges["heal"] = 0
+	# Limited uses: Lay on Hands works twice per battle.
+	var rp := find(1, "paladin")
+	check(rp.charges.get("lay_on_hands", 0) == 2, "Paladins start with 2 Lay on Hands")
+	rp.charges["lay_on_hands"] = 0
 	b.team = 1
-	check(b._can_use(rcl, "heal").contains("no uses left"), "A cleric with no heals left can't heal")
-	rcl.charges["heal"] = 3
+	check(b._can_use(rp, "lay_on_hands").contains("no uses left"), "...and can't use it once they run out")
+
+	# The rogue: stride, tumble, Sneak Attack and Vanish.
+	var rog := find(1, "rogue")
+	var vic := find(0, "druid")
+	g.move_unit(rog, Vector2i(18, 0))
+	g.move_unit(vic, Vector2i(17, 0))
+	var run: Dictionary = b.reach_for(rog, 1)["costs"]
+	check(run.has(Vector2i(20, 0)) and not run.has(Vector2i(21, 0)), "The rogue walks 2 tiles per point")
+	check(b.reach_for(rog, 1)["costs"].has(Vector2i(16, 0)), "The rogue tumbles through an enemy")
+	var sneak: Dictionary = Catalog.ABILITIES["sneak_attack"]
+	check(b._compute_damage(rog, vic, sneak) == 4, "Sneak Attack head-on: 4 damage + 1 burning blades - 1 armor")
+	await b._use_ability(rog, "vanish", rog.cell)
+	check(rog.statuses.has("hidden") and b._compute_damage(rog, vic, sneak) == 8 and not rog.acted, "Vanish hides the rogue without using its ability, and adds 4 to Sneak Attack")
+	check(b._concealed(Vector2i(14, 0), rog.cell, Catalog.ABILITIES["shoot"]) and not b._concealed(vic.cell, rog.cell, Catalog.ABILITIES["thorn_lash"]), "Hidden units can only be targeted from next to them")
+	b._apply_damage(rog, 1, Color.WHITE)
+	check(not rog.statuses.has("hidden"), "Damage reveals a hidden rogue")
+	b.active_unit = null
 
 	# Summons don't keep an army alive.
 	var druid := find(1, "druid")
 	b._select(druid)
 	await b._use_ability(druid, "summon_wolves", druid.cell)
 	check(find(1, "wolf") != null, "Druid summons wolves")
-	for type_id in ["paladin", "wizard", "cleric", "ranger", "druid"]:
+	for type_id in ["paladin", "wizard", "rogue", "ranger", "druid"]:
 		var u := find(1, type_id)
 		if u:
 			b._apply_damage(u, 99, Color.WHITE)
 	b._check_victory()
 	check(b.state == b.State.GAME_OVER, "Crimson loses when all its troops fall, wolves notwithstanding")
+
+	# Generated maps: fair, playable, repeatable, and every biome works.
+	var bad := []
+	for biome: String in MapGen.BIOMES:
+		for sd in 25:
+			var m := MapGen.build(biome, sd)
+			if m.has("classic") or MapGen.problem(m) != "":
+				bad.append("%s %d" % [biome, sd])
+			for c: Vector2i in m["terrain"]:
+				var o := MapGen.twin(c, m["turned"])
+				if m["terrain"][c] != m["terrain"][o] or m["height"][c] != m["height"][o]:
+					bad.append("%s %d uneven" % [biome, sd])
+					break
+	check(bad.is_empty(), "150 generated maps are symmetrical and playable %s" % str(bad.slice(0, 5)))
+	check(MapGen.build("frost", 7)["terrain"] == MapGen.build("frost", 7)["terrain"], "The same biome and seed give the same map")
 
 	# Picking: every tile has a visible spot that picks it, from all four camera angles.
 	var pb: Node = load("res://scenes/battle/battle.tscn").instantiate()
@@ -195,8 +226,8 @@ func _run() -> void:
 			u.move_left = 0
 			u.ap_left = 0
 	eb._select(er)
-	check(er.move_left == 5 and er.ap_left == 2 and not eb.reach["costs"].is_empty(), "The last unit to activate still has all of its own points")
-	check(eb.reach["costs"].values().max() == 7, "A unit can walk its 5 Movement plus 2 borrowed Action")
+	check(er.move_left == 6 and er.ap_left == 2 and not eb.reach["costs"].is_empty(), "The last unit to activate still has all of its own points")
+	check(eb.reach["costs"].values().max() == 8, "A unit can walk its 6 Movement plus 2 borrowed Action")
 	check(find_in(eb, 1, "ranger").ap_left == 3, "Archmage Regent gives every unit +1 Action")
 	var ep := find_in(eb, 0, "paladin")
 	ep.activated = false
@@ -227,7 +258,7 @@ func _run() -> void:
 		await ais[b2.team].take_activation()
 	Engine.time_scale = 1.0
 	var moved := 0
-	for u: Unit in start_positions:
+	for u in start_positions:  # untyped: fallen units are freed
 		if is_instance_valid(u) and u.cell != start_positions[u]:
 			moved += 1
 	check(b2.round_num >= 2 and moved >= 4, "AI plays 24 activations: rounds advance and units move (%d moved)" % moved)
@@ -237,6 +268,7 @@ func _run() -> void:
 	root.add_child(b3)
 	await process_frame
 	b3._on_mode_chosen("ai_tactical")
+	b3._on_map_chosen("random")
 	b3._on_archetype_chosen("warden")
 	check(b3.state != b3.State.SETUP and b3.archetypes[1] != "", "Choosing a Commander vs AI starts the battle; AI picks its own Commander")
 	var first: Unit = b3._ready_units(0)[0]

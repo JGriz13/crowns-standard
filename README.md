@@ -20,7 +20,10 @@ Godot_v4.7.2-stable_win64_console.exe --headless --path . -s tests/smoke_test.gd
 
 ## Where things live
 - `scripts/data/catalog.gd` — all balance numbers: commanders, unit classes, abilities
-- `scripts/battle/battle_grid.gd` — map layout, terrain rules, pathfinding
+- `scripts/battle/battle_grid.gd` — terrain rules, pathfinding, line of sight
+- `scripts/battle/map_gen.gd` — map pieces, lands and the map generator
+- `scripts/battle/terrain_view.gd` — how each land looks
+- `scripts/battle/hero_kit.gd` — how each class is dressed
 - `scenes/battle/battle.gd` — turn flow, command points, ability resolution, victory, AI turns
 - `scripts/ai/battle_ai.gd` — computer opponent (Tactical and Easy/greedy levels)
 - `tools/simulate.gd` — headless AI-vs-AI matches for balance testing (see `docs/balance-review.md`)

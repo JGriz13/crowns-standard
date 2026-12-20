@@ -62,6 +62,7 @@ func face(dir: Vector3) -> void:
 
 func refresh() -> void:
 	_shield_mesh.visible = shield > 0
+	model.set_hidden(statuses.has("hidden"))
 	if bar:
 		var tags := PackedStringArray()
 		for s: String in statuses:
@@ -135,6 +136,9 @@ func _build() -> void:
 	sphere.height = 1.45
 	_shield_mesh.mesh = sphere
 	_shield_mesh.position.y = 0.68
-	_shield_mesh.material_override = Mats.color(Color(0.4, 0.8, 1.0, 0.22), true)
+	_shield_mesh.material_override = HeroKit.once("ward", func() -> ShaderMaterial:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://assets/shaders/ward.gdshader")
+		return m)
 	_shield_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_shield_mesh)

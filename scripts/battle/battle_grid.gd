@@ -1,15 +1,19 @@
 class_name BattleGrid
 extends Node3D
-## The battlefield: terrain, elevation, who stands where, pathfinding, and tile visuals.
+## The battlefield: terrain, elevation, who stands where, pathfinding and line of sight.
+## TerrainView draws it.
 ## Cells are Vector2i(x, z). Distances are Chebyshev (diagonals count as 1).
 
-enum Terrain { GRASS, FOREST, ROCK, ICE, WATER, BURNING }
+enum Terrain { GRASS, FOREST, ROCK, ICE, WATER, BURNING, ROUGH, DEEP }
 
 const WIDTH := 24
 const DEPTH := 18
 const STEP := 0.5  # world height per elevation level
 const NO_CELL := Vector2i(-1, -1)
 const BURN_DURATION := 2  # rounds
+
+## Turn off to run battles without drawing the landscape (tools/simulate.gd).
+static var visuals := true
 
 const INFO := {
 	Terrain.GRASS: {"name": "Grass", "cost": 1, "color": Color(0.38, 0.56, 0.29), "desc": ""},
@@ -23,6 +27,9 @@ const INFO := {
 		"desc": "Low ground. Slow to wade through."},
 	Terrain.BURNING: {"name": "Burning", "cost": 1, "color": Color(0.9, 0.4, 0.12),
 		"desc": "Units here at the start of a round take 3 fire damage."},
+	Terrain.ROUGH: {"name": "Rough Ground", "cost": 2, "color": Color(0.4, 0.42, 0.25), "desc": "Slow going. No cover."},
+	Terrain.DEEP: {"name": "Deep Water", "cost": -1, "color": Color(0.1, 0.2, 0.4),
+		"desc": "Impassable, but you can see and shoot across it."},
 }
 
 const DIRS: Array[Vector2i] = [
@@ -32,59 +39,47 @@ const DIRS: Array[Vector2i] = [
 
 var terrain := {}     # Vector2i -> Terrain
 var height := {}      # Vector2i -> int (-1 low ground .. 2 high ground)
+var biome := "greenwood"
+var map := {}         # the MapGen map this grid was loaded from
+var view: TerrainView = null
+var burnt := {}       # cells that have burned out: scorched ground, plain otherwise
 var burn_turns := {}  # Vector2i -> int
 var units := {}       # Vector2i -> Unit
-var _tiles := {}      # Vector2i -> Node3D
 var _los_cache := {}   # Vector4i(a, b) -> bool. Rocks never change, so this never goes stale.
 var _cover_cache := {} # Vector4i(a, b) -> bool. Cleared whenever terrain changes (fire).
 
 
-func generate() -> void:
-	for x in WIDTH:
-		for z in DEPTH:
-			terrain[Vector2i(x, z)] = Terrain.GRASS
-			height[Vector2i(x, z)] = 0
-	# The left half (x 0-11) is authored by hand and mirrored onto the right, so both sides are fair.
-	# Northern hill with a high crown.
-	for x in range(6, 10):
-		for z in range(2, 6):
-			_set_mirrored(Vector2i(x, z), Terrain.GRASS, 1)
-	for c: Vector2i in [Vector2i(7, 3), Vector2i(8, 3), Vector2i(7, 4), Vector2i(8, 4)]:
-		_set_mirrored(c, Terrain.GRASS, 2)
-	# Wooded southern hill.
-	for x in range(5, 9):
-		for z in range(12, 15):
-			_set_mirrored(Vector2i(x, z), Terrain.FOREST if (x + z) % 3 == 0 else Terrain.GRASS, 1)
-	# Central ridge: contested high ground on the far side of the pond.
-	for x in range(10, 12):
-		for z in range(13, 16):
-			_set_mirrored(Vector2i(x, z), Terrain.GRASS, 1)
-	_set_mirrored(Vector2i(11, 14), Terrain.GRASS, 2)
-	# Forest belts.
-	for c: Vector2i in [Vector2i(3, 7), Vector2i(3, 8), Vector2i(4, 8), Vector2i(3, 9),
-			Vector2i(10, 1), Vector2i(10, 2), Vector2i(11, 1), Vector2i(4, 15), Vector2i(4, 16),
-			Vector2i(3, 16), Vector2i(9, 9), Vector2i(9, 10), Vector2i(1, 2), Vector2i(2, 2)]:
-		_set_mirrored(c, Terrain.FOREST, height[c])
-	# Rocks.
-	for c: Vector2i in [Vector2i(5, 9), Vector2i(4, 4), Vector2i(9, 7), Vector2i(2, 13), Vector2i(11, 4)]:
-		_set_mirrored(c, Terrain.ROCK, 0)
-	# Frozen pond in the middle: a ring of ice around open water.
-	for x in range(10, 12):
-		for z in range(7, 11):
-			_set_mirrored(Vector2i(x, z), Terrain.ICE, -1)
-	_set_mirrored(Vector2i(11, 8), Terrain.WATER, -1)
-	_set_mirrored(Vector2i(11, 9), Terrain.WATER, -1)
-	# A marshy inlet of shallow water on the south edge.
-	for c: Vector2i in [Vector2i(8, 17), Vector2i(9, 17), Vector2i(9, 16), Vector2i(10, 17)]:
-		_set_mirrored(c, Terrain.WATER, -1)
-	for c: Vector2i in terrain:
-		_build_tile(c)
+## Build the board from a MapGen map, replacing whatever was there.
+func load_map(p_map: Dictionary) -> void:
+	map = p_map
+	biome = map["biome"]
+	terrain = map["terrain"].duplicate()
+	height = map["height"].duplicate()
+	burn_turns.clear()
+	burnt.clear()
+	_los_cache.clear()
+	_cover_cache.clear()
+	if visuals:
+		if view == null:
+			view = TerrainView.new()
+			add_child(view)
+		view.rebuild(self)
 
 
-func _set_mirrored(c: Vector2i, t: Terrain, h: int) -> void:
-	for cell in [c, Vector2i(WIDTH - 1 - c.x, c.y)]:
-		terrain[cell] = t
-		height[cell] = h
+func _changed(c: Vector2i) -> void:
+	_cover_cache.clear()
+	if view:
+		view.update_cell(c)
+
+
+## The matching cell on the other army's side.
+func twin(c: Vector2i) -> Vector2i:
+	return MapGen.twin(c, map["turned"])
+
+
+## What this biome calls a kind of terrain.
+func terrain_name(t: Terrain) -> String:
+	return MapGen.BIOMES[biome]["terrain"].get(Terrain.find_key(t), INFO[t]["name"])
 
 
 # --- Geometry -------------------------------------------------------------
@@ -102,7 +97,7 @@ func in_bounds(c: Vector2i) -> bool:
 
 
 func is_passable(c: Vector2i) -> bool:
-	return in_bounds(c) and terrain[c] != Terrain.ROCK
+	return in_bounds(c) and INFO[terrain[c]]["cost"] > 0
 
 
 static func dist(a: Vector2i, b: Vector2i) -> int:
@@ -223,38 +218,41 @@ func move_unit(u: Unit, c: Vector2i) -> void:
 
 # --- Pathfinding ----------------------------------------------------------
 
-## Dijkstra from start within budget. Allies can be passed through but not stopped on;
-## enemies block. Returns {"costs": {cell: cost} for valid destinations, "prev": {cell: cell}}.
-func reachable(start: Vector2i, budget: int, team: int) -> Dictionary:
+## Dijkstra from start within budget points. stride = tiles' worth of effort walked per point, so
+## a unit with stride 2 pays half, rounded up over the whole walk. Allies can be passed through
+## but not stopped on; enemies block, unless the unit can tumble through them.
+## Returns {"costs": {cell: points}, "effort": {cell: effort}, "prev": {cell: cell}}.
+func reachable(start: Vector2i, budget: int, team: int, stride := 1, tumble := false) -> Dictionary:
+	var limit := budget * stride
 	var best := {start: 0}
 	var prev := {}
-	var frontier: Array[Vector2i] = [start]
-	while not frontier.is_empty():
-		var bi := 0
-		for i in frontier.size():
-			if best[frontier[i]] < best[frontier[bi]]:
-				bi = i
-		var cur: Vector2i = frontier[bi]
-		frontier.remove_at(bi)
-		for n in neighbors(cur):
-			if not is_passable(n):
+	# Costs are small integers, so a bucket per effort level is a fast priority queue.
+	var buckets: Array = []
+	for i in limit + 1:
+		buckets.append([])
+	if limit >= 0:
+		buckets[0].append(start)
+	for e in limit + 1:
+		for cur: Vector2i in buckets[e]:
+			if best[cur] != e:
 				continue
-			var occ: Unit = units.get(n)
-			if occ != null and occ.team != team:
-				continue
-			var cost: int = best[cur] + step_cost(cur, n)
-			if cost > budget:
-				continue
-			if not best.has(n) or cost < best[n]:
-				best[n] = cost
-				prev[n] = cur
-				if not frontier.has(n):
-					frontier.append(n)
+			for d in DIRS:
+				var n := cur + d
+				if not is_passable(n):
+					continue
+				var occ: Unit = units.get(n)
+				if occ != null and occ.team != team and not tumble:
+					continue
+				var cost: int = e + step_cost(cur, n)
+				if cost <= limit and (not best.has(n) or cost < best[n]):
+					best[n] = cost
+					prev[n] = cur
+					buckets[cost].append(n)
 	var costs := {}
 	for c: Vector2i in best:
 		if c != start and not units.has(c):
-			costs[c] = best[c]
-	return {"costs": costs, "prev": prev}
+			costs[c] = ceili(float(best[c]) / stride)
+	return {"costs": costs, "effort": best, "prev": prev}
 
 
 func path_to(reach: Dictionary, dest: Vector2i) -> Array[Vector2i]:
@@ -274,11 +272,11 @@ func apply_fire(c: Vector2i) -> String:
 		Terrain.FOREST:
 			terrain[c] = Terrain.BURNING
 			burn_turns[c] = BURN_DURATION
-			_build_tile(c)
+			_changed(c)
 			return "ignited"
 		Terrain.ICE:
 			terrain[c] = Terrain.WATER
-			_build_tile(c)
+			_changed(c)
 			return "melted"
 	return ""
 
@@ -290,219 +288,5 @@ func tick_burning() -> void:
 		if burn_turns[c] <= 0:
 			burn_turns.erase(c)
 			terrain[c] = Terrain.GRASS
-			_build_tile(c)
-
-
-# --- Visuals --------------------------------------------------------------
-# Each tile is an earthen block with a slightly inset textured top plate; the inset leaves a
-# thin darker seam between tiles, so the grid stays readable without drawn lines. Textures
-# are generated noise, mapped in world space so neighbouring tiles join seamlessly.
-
-static var _looks := {}
-
-
-static func _noise(c1: Color, c2: Color, freq: float, seed_: int, as_normal := false,
-		kind := FastNoiseLite.TYPE_SIMPLEX_SMOOTH) -> NoiseTexture2D:
-	var t := NoiseTexture2D.new()
-	var n := FastNoiseLite.new()
-	n.noise_type = kind
-	n.frequency = freq
-	n.seed = seed_
-	n.fractal_octaves = 4
-	t.noise = n
-	t.seamless = true
-	t.width = 256
-	t.height = 256
-	if as_normal:
-		t.as_normal_map = true
-		t.bump_strength = 6.0
-	else:
-		var g := Gradient.new()
-		g.set_color(0, c1)
-		g.set_color(1, c2)
-		t.color_ramp = g
-	return t
-
-
-static func _surface(c1: Color, c2: Color, freq: float, seed_: int, rough := 0.9, uv_scale := 0.5) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = _noise(c1, c2, freq, seed_)
-	m.normal_enabled = true
-	m.normal_texture = _noise(Color.BLACK, Color.WHITE, freq * 2.0, seed_ + 7, true)
-	m.normal_scale = 0.6
-	m.roughness = rough
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3.ONE * uv_scale
-	return m
-
-
-## Cached materials for terrain tops, cliffs and props.
-static func look(key: String) -> Material:
-	if _looks.has(key):
-		return _looks[key]
-	var m: Material
-	match key:
-		"grass": m = _surface(Color(0.27, 0.45, 0.2), Color(0.46, 0.62, 0.3), 0.035, 1)
-		"forest": m = _surface(Color(0.2, 0.3, 0.14), Color(0.36, 0.42, 0.2), 0.05, 2)
-		"rock_floor": m = _surface(Color(0.36, 0.35, 0.33), Color(0.55, 0.53, 0.5), 0.06, 3)
-		"char": m = _surface(Color(0.12, 0.1, 0.09), Color(0.32, 0.22, 0.15), 0.07, 4)
-		"cliff": m = _surface(Color(0.3, 0.23, 0.17), Color(0.47, 0.38, 0.28), 0.045, 5, 0.95, 0.7)
-		"stone": m = _surface(Color(0.4, 0.39, 0.37), Color(0.66, 0.64, 0.6), 0.08, 6, 0.85, 1.4)
-		"bark": m = _surface(Color(0.24, 0.16, 0.1), Color(0.4, 0.28, 0.17), 0.12, 7, 0.95, 2.0)
-		"ice":
-			var ice := _surface(Color(0.5, 0.66, 0.78), Color(0.74, 0.85, 0.93), 0.06, 8, 0.3)
-			ice.metallic_specular = 0.6
-			m = ice
-		"water":
-			var w := ShaderMaterial.new()
-			w.shader = load("res://assets/shaders/water.gdshader")
-			w.set_shader_parameter("normal_a", _noise(Color.BLACK, Color.WHITE, 0.03, 9, true))
-			w.set_shader_parameter("normal_b", _noise(Color.BLACK, Color.WHITE, 0.05, 10, true))
-			m = w
-		_:
-			if key.begins_with("leaf"):
-				var shade := float(key.trim_prefix("leaf"))
-				var base := Color(0.13, 0.32, 0.15).lerp(Color(0.24, 0.45, 0.2), shade)
-				m = _surface(base.darkened(0.2), base.lightened(0.1), 0.15, 11, 0.9, 2.5)
-	_looks[key] = m
-	return m
-
-
-func _build_tile(c: Vector2i) -> void:
-	_cover_cache.clear()
-	if _tiles.has(c):
-		_tiles[c].queue_free()
-	var root := Node3D.new()
-	root.position = Vector3(c.x, 0, c.y)
-	add_child(root)
-	_tiles[c] = root
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(c)
-
-	var t: Terrain = terrain[c]
-	var top := top_y(c)
-	# Water sits a little below its bank, so its block stops short of the surface.
-	var block_h := top - (0.14 if t == Terrain.WATER else 0.0)
-	var block := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(1.0, block_h, 1.0)
-	block.mesh = box
-	block.position.y = block_h / 2.0
-	block.material_override = look("cliff")
-	root.add_child(block)
-
-	var plate := MeshInstance3D.new()
-	var pm := BoxMesh.new()
-	pm.size = Vector3(0.97, 0.05, 0.97)
-	plate.mesh = pm
-	plate.position.y = top - 0.02
-	var top_key: String = {Terrain.GRASS: "grass", Terrain.FOREST: "forest", Terrain.ROCK: "rock_floor",
-		Terrain.ICE: "ice", Terrain.WATER: "water", Terrain.BURNING: "char"}[t]
-	plate.material_override = look(top_key)
-	if t == Terrain.WATER:
-		pm.size = Vector3(1.0, 0.05, 1.0)
-		plate.position.y = top - 0.07
-		plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(plate)
-
-	var body := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
-	var bs := BoxShape3D.new()
-	bs.size = Vector3(1, top, 1)
-	shape.shape = bs
-	shape.position.y = top / 2.0
-	body.add_child(shape)
-	body.set_meta("cell", c)
-	root.add_child(body)
-
-	match t:
-		Terrain.FOREST:
-			var count := rng.randi_range(2, 3)
-			for i in count:
-				var a := TAU * i / count + rng.randf_range(-0.4, 0.4)
-				var off := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.18, 0.28)
-				_add_tree(root, off + Vector3(0, top, 0), rng, false)
-		Terrain.ROCK:
-			_add_boulder(root, Vector3(0, top, 0), rng)
-		Terrain.BURNING:
-			for i in 2:
-				var off := Vector3(rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.25, 0.25))
-				_add_tree(root, off + Vector3(0, top, 0), rng, true)
-			Fx.fire(root, Vector3(0, top, 0))
-		Terrain.GRASS:
-			# Scatter a few tufts and stones so open ground isn't flat colour.
-			for i in rng.randi_range(0, 3):
-				var tuft := MeshInstance3D.new()
-				var cone := CylinderMesh.new()
-				cone.top_radius = 0.0
-				cone.bottom_radius = rng.randf_range(0.04, 0.07)
-				cone.height = rng.randf_range(0.1, 0.18)
-				cone.radial_segments = 5
-				tuft.mesh = cone
-				tuft.position = Vector3(rng.randf_range(-0.4, 0.4), top + cone.height / 2.0, rng.randf_range(-0.4, 0.4))
-				tuft.material_override = look("leaf%.1f" % rng.randf_range(0.4, 1.0))
-				tuft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				root.add_child(tuft)
-
-
-## A pine: bark trunk and three stacked needle cones, varied in size, shade and lean.
-## Burnt trees are bare, blackened trunks.
-func _add_tree(parent: Node3D, pos: Vector3, rng: RandomNumberGenerator, burnt: bool) -> void:
-	var tree := Node3D.new()
-	tree.position = pos
-	tree.rotation = Vector3(rng.randf_range(-0.06, 0.06), rng.randf() * TAU, rng.randf_range(-0.06, 0.06))
-	var k := rng.randf_range(0.8, 1.15)
-	tree.scale = Vector3.ONE * k
-	parent.add_child(tree)
-	var trunk := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.035
-	cyl.bottom_radius = 0.06
-	cyl.height = 0.45 if not burnt else 0.6
-	cyl.radial_segments = 8
-	trunk.mesh = cyl
-	trunk.position.y = cyl.height / 2.0
-	trunk.material_override = look("char") if burnt else look("bark")
-	tree.add_child(trunk)
-	if burnt:
-		return
-	var shade := "leaf%.1f" % rng.randf_range(0.0, 1.0)
-	for i in 3:
-		var tier := MeshInstance3D.new()
-		var cone := CylinderMesh.new()
-		cone.top_radius = 0.0
-		cone.bottom_radius = 0.3 - i * 0.07
-		cone.height = 0.42 - i * 0.06
-		cone.radial_segments = 9
-		tier.mesh = cone
-		tier.position.y = 0.3 + i * 0.22 + cone.height / 2.0
-		tier.material_override = look(shade)
-		tree.add_child(tier)
-
-
-func _add_boulder(parent: Node3D, pos: Vector3, rng: RandomNumberGenerator) -> void:
-	var b := MeshInstance3D.new()
-	var s := SphereMesh.new()
-	s.radius = 0.42
-	s.height = 0.7
-	s.radial_segments = 10
-	s.rings = 6
-	b.mesh = s
-	b.scale = Vector3(rng.randf_range(0.9, 1.1), rng.randf_range(0.8, 1.0), rng.randf_range(0.85, 1.05))
-	b.rotation = Vector3(rng.randf_range(-0.3, 0.3), rng.randf() * TAU, rng.randf_range(-0.3, 0.3))
-	b.position = pos + Vector3(0, 0.22, 0)
-	b.material_override = look("stone")
-	parent.add_child(b)
-	for i in 2:
-		var pebble := MeshInstance3D.new()
-		var ps := SphereMesh.new()
-		ps.radius = rng.randf_range(0.08, 0.13)
-		ps.height = ps.radius * 1.5
-		ps.radial_segments = 6
-		ps.rings = 4
-		pebble.mesh = ps
-		var a := rng.randf() * TAU
-		pebble.position = pos + Vector3(cos(a) * 0.38, ps.radius * 0.5, sin(a) * 0.38)
-		pebble.material_override = look("stone")
-		parent.add_child(pebble)
+			burnt[c] = true
+			_changed(c)

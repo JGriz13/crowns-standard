@@ -6,6 +6,7 @@ signal end_turn_pressed
 signal ability_pressed(id: String)
 signal archetype_chosen(id: String)
 signal mode_chosen(mode: String)
+signal map_chosen(choice: String)
 signal restart_pressed
 signal roster_pressed(unit_index: int)
 
@@ -179,8 +180,26 @@ Take turns on this computer."]]:
 		_overlay_box.add_child(b)
 
 
-func show_setup(team_name: String, color: Color) -> void:
+func show_map_select() -> void:
+	_open_overlay("Choose a battlefield", Color(0.9, 0.85, 0.6))
+	var opts := [["random", "Surprise me", "A new map in any land."]]
+	for id: String in MapGen.BIOMES:
+		opts.append([id, MapGen.BIOMES[id]["name"], MapGen.BIOMES[id]["desc"]])
+	opts.append(["classic", "The Crossing", "The original hand-made map. Same every time."])
+	var cols := GridContainer.new()
+	cols.columns = 2
+	for o: Array in opts:
+		var choice: String = o[0]
+		var b := _button("%s\n%s" % [o[1], o[2]], func(): map_chosen.emit(choice))
+		b.custom_minimum_size = Vector2(400, 64)
+		cols.add_child(b)
+	_overlay_box.add_child(cols)
+
+
+func show_setup(team_name: String, color: Color, map_title := "") -> void:
 	_open_overlay("%s: choose your Commander" % team_name, color)
+	if map_title != "":
+		_overlay_box.add_child(_button("Battlefield: %s      New map" % map_title, func(): map_chosen.emit("again")))
 	for id: String in Catalog.ARCHETYPES:
 		var a: Dictionary = Catalog.ARCHETYPES[id]
 		var b := _button("%s\n%s" % [a["name"], a["desc"]], func(): archetype_chosen.emit(id))

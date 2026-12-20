@@ -28,7 +28,9 @@ func _run() -> void:
 	b = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(b)
 	await process_frame
+	seed(rng.seed)
 	b._on_mode_chosen("ai_tactical")
+	b._on_map_chosen("random")
 	b._on_archetype_chosen(["marshal", "archmage", "ember", "tactician", "warden"][rng.randi() % 5])
 	var done := 0
 	var stuck := 0

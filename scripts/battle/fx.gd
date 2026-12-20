@@ -3,17 +3,14 @@ extends RefCounted
 ## One-shot visual effects: particle bursts, light flashes and projectile trails.
 ## Uses CPUParticles3D so effects also run in headless tests and simulations.
 
-static var _spark_mesh: SphereMesh
+static var _quad: QuadMesh
 
 
-static func _mesh() -> SphereMesh:
-	if _spark_mesh == null:
-		_spark_mesh = SphereMesh.new()
-		_spark_mesh.radius = 0.5
-		_spark_mesh.height = 1.0
-		_spark_mesh.radial_segments = 6
-		_spark_mesh.rings = 3
-	return _spark_mesh
+static func _mesh() -> QuadMesh:
+	if _quad == null:
+		_quad = QuadMesh.new()
+		_quad.size = Vector2.ONE * 1.7  # the soft texture fades out, so the visible core is ~1
+	return _quad
 
 
 static func _particles(color: Color, glow: bool) -> CPUParticles3D:
@@ -22,6 +19,10 @@ static func _particles(color: Color, glow: bool) -> CPUParticles3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = TerrainView._soft_dot()
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	if glow:
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	if glow:
 		mat.emission_enabled = true
@@ -29,7 +30,7 @@ static func _particles(color: Color, glow: bool) -> CPUParticles3D:
 		mat.emission_energy_multiplier = 2.0
 	p.material_override = mat
 	var ramp := Gradient.new()
-	ramp.set_color(0, Color(color, 1.0))
+	ramp.set_color(0, color)
 	ramp.set_color(1, Color(color.lightened(0.3), 0.0))
 	p.color_ramp = ramp
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -61,7 +62,7 @@ static func burst(parent: Node3D, pos: Vector3, color: Color, amount := 24, spee
 
 ## Billowing smoke (fireball aftermath, fog clouds, teleport puffs).
 static func smoke(parent: Node3D, pos: Vector3, color := Color(0.35, 0.33, 0.32), amount := 14, radius := 0.6) -> void:
-	var p := _particles(Color(color, 0.7), false)
+	var p := _particles(Color(color, 0.24), false)
 	p.one_shot = true
 	p.amount = amount
 	p.lifetime = 1.4
@@ -142,3 +143,28 @@ static func fire(parent: Node3D, pos: Vector3) -> Node3D:
 	l.position.y = 0.5
 	root.add_child(l)
 	return root
+
+
+## A standing bank of fog filling a square of the given half-width.
+static func fog(parent: Node3D, pos: Vector3, half: float) -> Node3D:
+	var p := _particles(Color(0.86, 0.89, 0.92), false)
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.3, 0.7, 1.0])
+	var c := Color(0.86, 0.89, 0.92)
+	ramp.colors = PackedColorArray([Color(c, 0.0), Color(c, 0.12), Color(c, 0.12), Color(c, 0.0)])
+	p.color_ramp = ramp
+	p.amount = 46
+	p.lifetime = 5.0
+	p.preprocess = 5.0
+	p.direction = Vector3(1, 0, 0.3)
+	p.spread = 180.0
+	p.initial_velocity_min = 0.04
+	p.initial_velocity_max = 0.14
+	p.gravity = Vector3.ZERO
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(half - 0.25, 0.45, half - 0.25)
+	p.scale_amount_min = 0.8
+	p.scale_amount_max = 1.3
+	parent.add_child(p)
+	p.position = pos + Vector3(0, 0.6, 0)
+	return p
