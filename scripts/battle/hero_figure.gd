@@ -111,6 +111,44 @@ func hands(tone: String) -> void:
 		_add(HeroKit.once("hand%s%d" % [sex, int(s)], func() -> Mesh: return MeshKit.cut(b["mesh"], [Plane(Vector3(s, 0, 0), 0.6)])), [_skin_material(tone)], b["skin"])
 
 
+# --- Gear forged in Blender (tools/blender) --------------------------------
+
+## Put on everything worn in assets/models/<name>/<name>.glb. Returns the loose items, by name.
+func forged(name: String) -> Dictionary:
+	var dir := "res://assets/models/%s/%s" % [name, name]
+	var mat: ShaderMaterial = HeroKit.once("forged%s%s" % [name, team.to_html()], func() -> Material:
+		var m := ShaderMaterial.new()
+		m.shader = load("res://assets/shaders/armor.gdshader")
+		m.set_shader_parameter("team", team)
+		for map in ["color", "orm", "mask", "normal"]:
+			m.set_shader_parameter(map + "_map", load("%s_%s.png" % [dir, map]))
+		return m)
+	var parts: Dictionary = HeroKit.once("forged" + name, func() -> Dictionary:
+		var inst: Node = (load(dir + ".glb") as PackedScene).instantiate()
+		var out := {}
+		for m: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+			out[String(m.name)] = [m.mesh, m.skin]
+		inst.free()
+		# Blender turns bones its own way, so bind the gear to this skeleton's rest pose by name.
+		var skin := Skin.new()
+		for i in (out["body"][1] as Skin).get_bind_count():
+			var bone: StringName = (out["body"][1] as Skin).get_bind_name(i)
+			skin.add_named_bind(bone, sk.get_bone_global_rest(sk.find_bone(bone)).affine_inverse())
+		out["body"][1] = skin
+		return out)
+	_add(parts["body"][0], [mat], parts["body"][1])
+	var loose := {}
+	for k: String in parts:
+		if k != "body":
+			var n := Node3D.new()
+			var m := MeshInstance3D.new()
+			m.mesh = parts[k][0]
+			m.material_override = mat
+			n.add_child(m)
+			loose[k] = n
+	return loose
+
+
 # --- Armour ---------------------------------------------------------------
 
 ## A piece of the body's own surface, pushed outward and given a raised edge.
@@ -123,22 +161,6 @@ func plate(key: String, face: Material, edge: Material, inflate: float, planes: 
 
 func _all_on(bone: String) -> Callable:
 	return func(_p: Vector3, _u: float, _v: float) -> Dictionary: return {bone: 1.0}
-
-
-## Three overlapping half-domes: pauldrons and knee guards.
-func dome(key: String, at: Vector3, size: Vector3, rot: Vector3, bone: String, face: Material, edge: Material) -> void:
-	var b := Basis.from_euler(rot)
-	var squash := size.z / size.x
-	for i in 3:
-		var drop := Vector3(0, -0.033 * (2 - i) * size.y / 0.1, 0)
-		var prof := []
-		for j in 6:
-			var a := PI * 0.5 * j / 5.0
-			prof.append(Vector2(cos(a) * size.x * lerpf(1.12, 1.0, i / 2.0), sin(a) * size.y * (1.0 - i * 0.13)))
-		var place := func(p: Vector3, _v: float) -> Vector3: return at + b * (p + drop)
-		_add(_piece("%s%d" % [key, i], func() -> Mesh: return MeshKit.lathe(prof, 18, squash, Callable(), place, _skin, _all_on(bone))), [face])
-		var r: float = prof[0].x
-		_add(_piece("%s%drim" % [key, i], func() -> Mesh: return MeshKit.lathe([Vector2(r, -0.005), Vector2(r + 0.006, 0.0), Vector2(r + 0.003, 0.009)], 18, squash, Callable(), place, _skin, _all_on(bone))), [edge])
 
 
 func ring(key: String, at: Vector3, radius: float, thick: float, mat: Material, bone: String, squash: float) -> void:

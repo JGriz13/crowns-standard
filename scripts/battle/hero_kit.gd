@@ -135,30 +135,10 @@ static func build(type_id: String, team: Color) -> HeroFigure:
 
 
 static func _paladin(h: HeroFigure) -> void:
-	var steel := metal(Color(0.78, 0.8, 0.84), 0.38)
-	var gold := metal(GOLD, 0.32)
-	h.base("Male_Ranger", "T_Ranger_2_BaseColor", ["Legs", "Arms", "Boots"])
-	h.head("Light", [])
-	# Plate cut from the muscled base body and pushed outward, so it fits and flexes with it.
-	h.plate("cuirass", steel, gold, 0.022, [Plane(Vector3.UP, 1.03), Plane(Vector3.DOWN, -1.5),
-		Plane(Vector3.LEFT, -0.185), Plane(Vector3.RIGHT, -0.185)])
-	for s: float in [1.0, -1.0]:
-		var out := Vector3(s, 0, 0)
-		var tag := "l" if s > 0 else "r"
-		h.plate("upperarm_" + tag, steel, gold, 0.02, [Plane(out, 0.27), Plane(-out, -0.40)])
-		h.plate("vambrace_" + tag, steel, gold, 0.024, [Plane(out, 0.47), Plane(-out, -0.655)])
-		h.plate("cuisse_" + tag, steel, gold, 0.026, [Plane(Vector3.UP, 0.6), Plane(Vector3.DOWN, -0.83), Plane(out, 0.012)])
-		h.plate("greave_" + tag, steel, gold, 0.034, [Plane(Vector3.UP, 0.15), Plane(Vector3.DOWN, -0.45), Plane(out, 0.012)])
-		h.dome("pauldron_" + tag, Vector3(s * 0.205, 1.455, -0.02), Vector3(0.125, 0.105, 0.125), Vector3(0, 0, -s * 0.45), "upperarm_" + tag, steel, gold)
-		h.dome("knee_" + tag, Vector3(s * 0.095, 0.5, 0.045), Vector3(0.062, 0.07, 0.05), Vector3(PI / 2.0, 0, 0), "calf_" + tag, gold, steel)
-	h.skirt("fauld", steel, 1.06, 0.84, 0.17, 0.235, 0.0, 18)
-	h.panel("tabard_f", h.team, Vector3(0, 1.36, 0.165), Vector3(0, 0.46, 0.2), 0.13, 0.17, true)
-	h.ring("belt", Vector3(0, 1.05, -0.01), 0.182, 0.02, gold, "spine_01", 0.82)
-	h.cape(h.team, 0.3, 0.2)
-	h.head_piece(once("helm", HeroProps.helm), {"steel": steel, "gold": gold,
-		"dark": matte(Color(0.02, 0.02, 0.03)), "plume": cloth(h.team, h.team.lightened(0.25), 0.0, false, 0.02)})
-	h.hold(HeroProps.sword(), "r")
-	h.shield(HeroProps.shield(h.team))
+	h.base("Male_Ranger", "T_Ranger_2_BaseColor", ["Arms", "Boots"])
+	var gear := h.forged("paladin")
+	h.hold(gear["sword"], "r")
+	h.shield(gear["shield"])
 
 
 static func _wizard(h: HeroFigure) -> void:

@@ -5,6 +5,11 @@ export.cfg
 export_presets.cfg
 *.translation
 
+# Blender working files (rebuilt by tools/blender/*.py)
+__pycache__/
+*.blend
+*.blend1
+
 # Builds
 builds/
 
