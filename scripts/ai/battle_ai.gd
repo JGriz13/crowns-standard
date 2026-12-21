@@ -13,6 +13,7 @@ extends RefCounted
 const ROLE := {"paladin": "melee", "wolf": "melee", "ranger": "ranged", "wizard": "caster",
 	"druid": "caster", "rogue": "melee"}
 const VALUE := {"wizard": 1.3, "rogue": 1.2, "ranger": 1.1, "druid": 1.1, "paladin": 1.0, "wolf": 0.5}
+const EASY_NOISE := 3.0  # Easy mode: random slack added to each plan, so it often picks a worse one
 const MP_WEIGHT := 0.05  # tie-breaker: prefer shorter walks (points are per unit and refill each round)
 const AP_WEIGHT := 0.1   # tie-breaker: prefer cheaper abilities
 ## How much each role cares about standing where enemies can hit it.
@@ -106,6 +107,8 @@ func take_activation() -> Dictionary:
 func _use_power(t: int) -> void:
 	if b.power_round[t] == b.round_num or b.archetypes[t] == "":
 		return
+	if not tactical() and randf() < 0.5:
+		return  # Easy mode forgets its Commander half the time
 	var mine: Array[Unit] = []
 	var foes: Array[Unit] = []
 	for u: Unit in b.units:
@@ -126,7 +129,7 @@ func _use_power(t: int) -> void:
 	for u in mine:
 		hurt += u.max_hp - u.hp
 	var id: String = b.archetypes[t]
-	if b.power_blocked(t, "signature") == "":
+	if b.power_blocked(t, "signature") == "" and (tactical() or b.round_num >= 5):
 		var go := false
 		match id:
 			"barbarian":
@@ -226,6 +229,8 @@ func _best_plan(u: Unit) -> Dictionary:
 				_exposure = 0.3 if spare >= 2 else (0.6 if spare == 1 else 1.0)
 				score += _pos_score(u) - base - dests[d] * MP_WEIGHT - move_score
 				_exposure = 1.0
+		if not tactical():
+			score += randf() * EASY_NOISE
 		if score > best["score"]:
 			best = {"unit": u, "dest": d, "ability": a, "order": "move_first", "score": score}
 		u.move_left = points[0]

@@ -43,11 +43,11 @@ Portraits are rendered in Blender (tools/blender/commanders.py) into assets/ui/c
 
 | Commander | Command (small, reusable) | Signature (once per battle) |
 |---|---|---|
-| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +1 melee damage and take 1 less from every hit |
+| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +1 melee damage but take +1 from every hit (reckless) |
 | **Bard** | *Inspire* (every 2 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +2 Movement |
 | **Warlock** | *Hex* (every 2 rounds): any enemy takes +2 damage from every hit for 2 rounds | **Dark Pact**: each of your units loses 2 HP (never below 1); those that haven't had their turn get +2 Action this round |
-| **Fighter** | *Rally* (every 3 rounds): clear every cooldown on one of your units | **Action Surge**: every cooldown on your units is cleared, and this round each unit can use a second ability on its turn; those that haven't had their turn get +1 Action |
-| **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +3 Action |
+| **Fighter** | *Rally* (every 2 rounds): clear every cooldown on one of your units | **Action Surge**: every cooldown on your units is cleared, and this round each unit can use a second ability on its turn; those that haven't had their turn get +1 Action and +1 Movement |
+| **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +2 Action |
 
 ## Specialists ("Generals")
 | Class | Role | Abilities (first playable) |
@@ -56,7 +56,7 @@ Portraits are rendered in Blender (tools/blender/commanders.py) into assets/ui/c
 | Rogue | Fast melee | Stab, Sneak Attack (+4 when Hidden or flanking), Vanish (quick; needs cover; enemies can't target her while Hidden); walks 2 tiles per Movement and tumbles through enemies |
 | Ranger | Ranged control | Shoot, Volley (area), Fog Cloud (blocks ranged targeting from range); **Disengage** reaction: steps away when an enemy moves next to it, then can't do so again next round |
 | Paladin | Frontline | Strike, Divine Smite, Shield of Faith (+2 Armor); **Aura of Protection**: nearby allies take −1 damage |
-| Druid | Summoner / control | Thorn Lash, Entangle (roots an area: tearing free costs 1 Action), Summon Wolves (up to 2 at a time) |
+| Druid *(benched for now)* | Summoner / control | Thorn Lash, Entangle (roots an area: tearing free costs 1 Action), Summon Wolves (up to 2 at a time) |
 
 Ranks were in the original idea: the same class at different power levels. They aren't in the first
 playable yet.

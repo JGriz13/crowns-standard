@@ -5,14 +5,12 @@ extends SceneTree
 var failures := 0
 var b: Node
 
-
 func _initialize() -> void:
 	_run.call_deferred()
 	# Watchdog: a script error aborts _run without quitting, so bail out instead of hanging.
 	create_timer(180.0, true, false, true).timeout.connect(func():
 		print("FAIL  Test run timed out (a script error above probably aborted it)")
 		quit(1))
-
 
 func check(cond: bool, msg: String) -> void:
 	if cond:
@@ -21,13 +19,11 @@ func check(cond: bool, msg: String) -> void:
 		failures += 1
 		print("FAIL  ", msg)
 
-
 func find(t: int, type_id: String) -> Unit:
 	for u: Unit in b.units:
 		if u.team == t and u.type_id == type_id:
 			return u
 	return null
-
 
 func find_in(battle: Node, t: int, type_id: String) -> Unit:
 	for u: Unit in battle.units:
@@ -35,17 +31,15 @@ func find_in(battle: Node, t: int, type_id: String) -> Unit:
 			return u
 	return null
 
-
 func hold(u: Unit) -> void:
 	b._select(u)
 	b._end_activation()
-
 
 func _run() -> void:
 	b = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(b)
 	await process_frame
-	check(b.units.size() == 10 and find(0, "commander") == null, "5 specialists per side, no commander on the board")
+	check(b.units.size() == 8 and find(0, "commander") == null and find(0, "druid") == null, "4 specialists per side (Druid benched), no commander on the board")
 	b.start_battle("barbarian", "warlock")
 	check(b.round_num == 1 and b.team == 0, "Round 1: Azure activates first")
 	check(find(0, "paladin").ap_left == 2 and find(0, "wizard").ap_left == 2, "Every unit has its own 2 Action Points")
@@ -68,8 +62,8 @@ func _run() -> void:
 	b._end_activation()
 	check(pal.activated and b.team == 1, "End Activation passes play to Crimson")
 
-	hold(find(1, "druid"))
-	check(b.team == 0 and find(1, "druid").activated, "Crimson's druid holds; play alternates back to Azure")
+	hold(find(1, "paladin"))
+	check(b.team == 0 and find(1, "paladin").activated, "Crimson's paladin holds; play alternates back to Azure")
 
 	# Ranger disengages when an enemy steps adjacent.
 	var rogue := find(0, "rogue")
@@ -162,7 +156,7 @@ func _run() -> void:
 	check(b._compute_damage(foe, rp, strike) == plain + 1, "Rage: your units deal +1 melee damage")
 	b.team_fx[0].erase("rage")
 	b.team_fx[1]["rage"] = 2
-	check(b._compute_damage(foe, rp, strike) == plain - 1, "Rage: your units take 1 less damage")
+	check(b._compute_damage(foe, rp, strike) == plain + 1, "Rage is reckless: your units take +1 damage")
 	b.team_fx[1].erase("rage")
 	rp.statuses["hex"] = 2
 	check(b._compute_damage(foe, rp, strike) == plain + 2, "Hex: the cursed unit takes +2 from every hit")
@@ -196,7 +190,7 @@ func _run() -> void:
 
 	# The rogue: stride, tumble, Sneak Attack and Vanish.
 	var rog := find(1, "rogue")
-	var vic := find(0, "druid")
+	var vic := find(0, "wizard")
 	g.move_unit(rog, Vector2i(18, 0))
 	g.move_unit(vic, Vector2i(17, 0))
 	var run: Dictionary = b.reach_for(rog, 1)["costs"]
@@ -217,13 +211,21 @@ func _run() -> void:
 	b.active_unit = null
 
 	# Summons don't keep an army alive.
-	var druid := find(1, "druid")
+	var spot: Vector2i = b.reach_for(find(1, "ranger"))["costs"].keys()[0]
+	var druid: Unit = b._spawn("druid", 1, spot)
+	druid.activated = false
+	b.team = 1
+	b.active_unit = null
 	b._select(druid)
 	await b._use_ability(druid, "summon_wolves", druid.cell)
 	check(find(1, "wolf") != null, "Druid summons wolves")
 	druid.cooldowns.clear()
 	druid.acted = false
 	druid.ap_left = 3
+	druid.activated = false
+	b.team = 1
+	b.active_unit = null
+
 	check(b._can_use(druid, "summon_wolves").contains("already have"), "...but never more than 2 at a time")
 	for type_id in ["paladin", "wizard", "rogue", "ranger", "druid"]:
 		var u := find(1, type_id)

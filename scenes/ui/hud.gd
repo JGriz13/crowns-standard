@@ -38,6 +38,10 @@ var _cmd_box: PanelContainer
 var _cmd_portrait: TextureRect
 var _cmd_name: Label
 var _cmd_buttons := {}
+var _foe_box: PanelContainer
+var _foe_portrait: TextureRect
+var _foe_name: Label
+var _foe_lines := {}
 var _portraits := {}
 
 
@@ -56,6 +60,7 @@ func _ready() -> void:
 	_build_help()
 	_build_end_turn()
 	_build_commander()
+	_build_enemy_commander()
 	_build_overlay()
 
 
@@ -193,7 +198,7 @@ func show_mode_select() -> void:
 	for opt: Array in [["ai_tactical", "Play vs AI  (Tactical)
 The computer reads threats, focuses fire and keeps fragile units out of reach."],
 			["ai_greedy", "Play vs AI  (Easy)
-The computer grabs whatever looks best right now."],
+The computer plays loosely, makes mistakes and is slow to use its Commander."],
 			["hotseat", "Two Players
 Take turns on this computer."]]:
 		var mode: String = opt[0]
@@ -311,6 +316,54 @@ func show_commander(info: Dictionary) -> void:
 		b.tooltip_text = p["desc"] + ("" if info[which + "_why"] == "" else "\n\n" + info[which + "_why"])
 		var st: StyleBoxFlat = b.get_theme_stylebox("normal")
 		st.border_color = Color(1, 0.9, 0.5) if info["aiming"] and which == "command" else (info["color"] as Color)
+
+
+## The opposing Commander, smaller, top right above the roster: what their powers are and when
+## they can next use them. Hover a line for the full description.
+func show_enemy_commander(info: Dictionary) -> void:
+	_foe_box.visible = not info.is_empty()
+	if info.is_empty():
+		return
+	_foe_portrait.texture = portrait(info["id"])
+	_foe_name.text = "Enemy: %s%s" % [info["name"], "  (acted)" if info["acted"] else ""]
+	_foe_name.modulate = (info["color"] as Color).lightened(0.35)
+	for which: String in ["command", "signature"]:
+		var l: Label = _foe_lines[which]
+		var p: Dictionary = info[which]
+		l.text = "%s:  %s" % [p["name"], info[which + "_state"]]
+		l.tooltip_text = p["desc"]
+		var ready: bool = info[which + "_state"] == "Ready" or info[which + "_state"] == "Once per battle"
+		l.modulate = Color(1.0, 0.85, 0.5) if ready else Color(1, 1, 1, 0.55)
+
+
+func _build_enemy_commander() -> void:
+	_foe_box = PanelContainer.new()
+	add_child(_foe_box)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_foe_box.add_child(row)
+	_foe_portrait = TextureRect.new()
+	_foe_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_foe_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_foe_portrait.custom_minimum_size = Vector2(64, 80)
+	row.add_child(_foe_portrait)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	v.custom_minimum_size = Vector2(160, 0)
+	row.add_child(v)
+	_foe_name = Label.new()
+	_foe_name.add_theme_font_size_override("font_size", 14)
+	v.add_child(_foe_name)
+	for which: String in ["command", "signature"]:
+		var l := Label.new()
+		l.add_theme_font_size_override("font_size", 13)
+		l.mouse_filter = Control.MOUSE_FILTER_PASS
+		v.add_child(l)
+		_foe_lines[which] = l
+	_foe_box.visible = false
+	_foe_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	_foe_box.offset_top = 84
+	_foe_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 
 
 func _build_commander() -> void:
@@ -466,7 +519,7 @@ func _build_roster() -> void:
 	panel.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	panel.offset_top = 100
+	panel.offset_top = 186
 	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_roster = VBoxContainer.new()
 	_roster.add_theme_constant_override("separation", 1)

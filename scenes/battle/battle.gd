@@ -24,8 +24,8 @@ const BURN_DAMAGE := 3
 ## Starting army for the left side; the right side is mirrored.
 const ARMY := [
 	["ranger", Vector2i(2, 5)], ["wizard", Vector2i(1, 7)], ["paladin", Vector2i(2, 9)],
-	["rogue", Vector2i(1, 11)], ["druid", Vector2i(2, 12)],
-]
+	["rogue", Vector2i(1, 11)],
+]  # The Druid (and her wolves) is benched for now; her data and model are kept for a rework.
 
 const MOVE_COLOR := Color(0.3, 0.6, 1.0, 0.4)
 const MOVE_FAR_COLOR := Color(1.0, 0.65, 0.2, 0.4)  # reachable, but costs Action Points too
@@ -312,7 +312,7 @@ func speed_of(u: Unit) -> int:
 
 ## A unit's Action Points per round, including Commander bonuses.
 func action_of(u: Unit) -> int:
-	return UNIT_AP + (3 if team_fx[u.team].has("focus") else 0)
+	return UNIT_AP + (2 if team_fx[u.team].has("focus") else 0)
 
 
 ## Everything this unit can still spend. Movement and Action trade 1:1, so an ability may borrow
@@ -1063,7 +1063,7 @@ func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 		d -= _armor(t) + _terrain_armor(att, t, ab).size()
 	d -= _defense_bonus(t)
 	if team_fx[t.team].has("rage"):
-		d -= 1
+		d += 1  # reckless: raging units drop their guard
 	if t.statuses.has("hex"):
 		d += 2
 	return maxi(d, 1)
@@ -1342,11 +1342,12 @@ func use_power(t: int, which: String, c := BattleGrid.NO_CELL) -> void:
 						u.cooldowns.erase(k)
 				if not u.activated:
 					u.ap_left += 1
+					u.move_left += 1
 				_float(u, "Surge!", color)
 		"monk:signature":
 			for u in own:
 				if not u.activated:
-					u.ap_left += 3
+					u.ap_left += 2
 				_float(u, "Focus", color)
 	for u in units:
 		u.refresh()
@@ -1365,19 +1366,27 @@ func _update_commander() -> void:
 	var t := team if _human_turn() else ai_teams.find(false)
 	if t < 0 or archetypes[t] == "":
 		hud.show_commander({})
+		hud.show_enemy_commander({})
 		return
+	var mine := t == team and _human_turn() and (state == State.IDLE or state == State.TARGETING or state == State.COMMANDING)
+	hud.show_commander(_commander_info(t, mine))
+	hud.show_enemy_commander(_commander_info(1 - t, false) if archetypes[1 - t] != "" else {})
+
+
+func _commander_info(t: int, usable: bool) -> Dictionary:
 	var cm: Dictionary = Catalog.COMMANDERS[archetypes[t]]
 	var cmd_state := "Ready"
 	if cmd_cooldown[t] > 0:
 		cmd_state = "Ready in %d" % cmd_cooldown[t]
-	var sig_state := "Used" if sig_used[t] else ("Active %d" % team_fx[t].values()[0] if not team_fx[t].is_empty() else "Once per battle")
-	var mine := t == team and _human_turn() and (state == State.IDLE or state == State.TARGETING or state == State.COMMANDING)
-	hud.show_commander({"id": archetypes[t], "name": cm["name"], "title": cm["title"], "color": cm["color"],
+	var sig_state := "Used" if sig_used[t] else "Once per battle"
+	if not team_fx[t].is_empty():
+		sig_state = "Active %d" % team_fx[t].values()[0]
+	return {"id": archetypes[t], "name": cm["name"], "title": cm["title"], "color": cm["color"],
 		"command": cm["command"], "signature": cm["signature"],
 		"command_state": cmd_state, "signature_state": sig_state,
-		"command_ok": mine and power_blocked(t, "command") == "", "signature_ok": mine and power_blocked(t, "signature") == "",
+		"command_ok": usable and power_blocked(t, "command") == "", "signature_ok": usable and power_blocked(t, "signature") == "",
 		"command_why": power_blocked(t, "command"), "signature_why": power_blocked(t, "signature"),
-		"aiming": state == State.COMMANDING, "acted": power_round[t] == round_num})
+		"aiming": state == State.COMMANDING, "acted": power_round[t] == round_num}
 
 
 # --- Presentation ---------------------------------------------------------
