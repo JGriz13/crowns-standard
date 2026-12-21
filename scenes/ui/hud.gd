@@ -10,6 +10,7 @@ signal map_chosen(choice: String)
 signal restart_pressed
 signal roster_pressed(unit_index: int)
 signal power_pressed(which: String)  # "command" or "signature"
+signal cancel_pressed  # touch screens: stop aiming (right-click or Esc with a mouse)
 
 var _turn_label: Label
 var _mp_pips: PipBar
@@ -39,6 +40,7 @@ var _cmd_portrait: TextureRect
 var _cmd_name: Label
 var _cmd_buttons := {}
 var _foe_box: PanelContainer
+var _cancel_btn: Button
 var _foe_portrait: TextureRect
 var _foe_name: Label
 var _foe_lines := {}
@@ -61,6 +63,9 @@ func _ready() -> void:
 	_build_end_turn()
 	_build_commander()
 	_build_enemy_commander()
+	_build_cancel()
+	_fit_for_touch()
+	get_viewport().size_changed.connect(_fit_for_touch)
 	_build_overlay()
 
 
@@ -334,6 +339,32 @@ func show_enemy_commander(info: Dictionary) -> void:
 		l.tooltip_text = p["desc"]
 		var ready: bool = info[which + "_state"] == "Ready" or info[which + "_state"] == "Once per battle"
 		l.modulate = Color(1.0, 0.85, 0.5) if ready else Color(1, 1, 1, 0.55)
+
+
+## Touch screens only: a Cancel button beside End Turn while aiming an ability or power.
+func show_cancel(aiming: bool) -> void:
+	_cancel_btn.visible = aiming and DisplayServer.is_touchscreen_available()
+
+
+func _build_cancel() -> void:
+	_cancel_btn = _button("Cancel", func(): cancel_pressed.emit())
+	_cancel_btn.custom_minimum_size = Vector2(150, 64)
+	_cancel_btn.add_theme_font_size_override("font_size", 24)
+	add_child(_cancel_btn)
+	_cancel_btn.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 0)
+	_cancel_btn.offset_left = 170
+	_cancel_btn.offset_right = 320
+	_cancel_btn.offset_top = -128
+	_cancel_btn.offset_bottom = -64
+	_cancel_btn.visible = false
+
+
+## On small touch screens (phones) everything on screen is drawn larger, so buttons are easy to tap.
+func _fit_for_touch() -> void:
+	if not DisplayServer.is_touchscreen_available():
+		return
+	var tall := DisplayServer.window_get_size().y / maxf(1.0, DisplayServer.screen_get_scale())
+	get_tree().root.content_scale_factor = 1.5 if tall < 700.0 else 1.0
 
 
 func _build_enemy_commander() -> void:

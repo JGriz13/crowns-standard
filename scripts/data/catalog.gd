@@ -36,7 +36,7 @@ const COMMANDERS := {
 		"command": {"name": "Battle Cry", "target": "ready", "cooldown": 2,
 			"desc": "One of your units that hasn't had its turn gets +1 Movement and deals +1 damage this round."},
 		"signature": {"name": "Rage", "rounds": 2,
-			"desc": "Reckless: for 2 rounds your units deal +1 melee damage, but take +1 damage from every hit."}},
+			"desc": "Reckless: for 2 rounds your units deal +1 melee damage, but take +1 damage from melee hits."}},
 	"bard": {"name": "Bard", "title": "Voice of the Crown", "color": Color(0.2, 0.75, 0.7),
 		"command": {"name": "Inspire", "target": "ready", "cooldown": 3,
 			"desc": "One of your units that hasn't had its turn gets +2 Movement this round."},

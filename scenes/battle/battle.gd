@@ -91,6 +91,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.end_turn_pressed.connect(_on_end_pressed)
+	hud.cancel_pressed.connect(func(): if _human_turn(): _cancel())
 	hud.power_pressed.connect(_on_power_pressed)
 	hud.ability_pressed.connect(_on_ability_button)
 	hud.mode_chosen.connect(_on_mode_chosen)
@@ -464,7 +465,22 @@ func _commit(u: Unit) -> void:
 
 # --- Input ----------------------------------------------------------------
 
+# Touch: a short tap with one finger is a click; drags, pinches and twists move the camera.
+var _tap_start := {}       # finger index -> where it touched down
+var _tap_fingers := 0      # most fingers down at once in this gesture
+var _tap_moved := false
+var _tap_on_map := false   # the touch reached the map (it wasn't on a button)
+const TAP_SLOP := 20.0
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_touch(event)
+		return
+	if event is InputEventMouseButton and event.device == InputEvent.DEVICE_ID_EMULATION:
+		if event.pressed:
+			_tap_on_map = true  # a button would have taken it; the tap itself is handled on release
+		return
 	if event is InputEventMouseMotion:
 		_update_hover(_pick(event.position))
 	elif not _human_turn() and state != State.SETUP:
@@ -486,6 +502,34 @@ func _unhandled_input(event: InputEvent) -> void:
 			var list: Array = selected.data["abilities"]
 			if i < list.size():
 				_on_ability_pressed(list[i])
+
+
+func _touch(event: InputEvent) -> void:
+	if event is InputEventScreenDrag:
+		if (_tap_start.get(event.index, event.position) as Vector2).distance_to(event.position) > TAP_SLOP:
+			_tap_moved = true
+		return
+	if event.pressed:
+		if _tap_start.is_empty():
+			_tap_moved = false
+			_tap_fingers = 0
+		_tap_start[event.index] = event.position
+		_tap_fingers = maxi(_tap_fingers, _tap_start.size())
+		return
+	var from: Vector2 = _tap_start.get(event.index, event.position)
+	_tap_start.erase(event.index)
+	if from.distance_to(event.position) > TAP_SLOP:
+		_tap_moved = true
+	if not _tap_start.is_empty():
+		return
+	var on_map := _tap_on_map
+	_tap_on_map = false  # the mouse press Godot makes from a touch arrives just before the touch
+	if _tap_fingers != 1 or _tap_moved or not on_map:
+		return
+	if not _human_turn() and state != State.SETUP:
+		return
+	_update_hover(_pick(event.position))
+	_on_click(_pick(event.position))
 
 
 ## Work out which cell the player means under the cursor.
@@ -1414,6 +1458,7 @@ func _refresh_all() -> void:
 	_update_end_button()
 	_update_roster()
 	_update_commander()
+	hud.show_cancel(state == State.TARGETING or state == State.COMMANDING)
 	if grid.view:
 		grid.view.fade_around(grid.units)
 	for u in units:
