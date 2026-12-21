@@ -31,7 +31,7 @@ func _run() -> void:
 	seed(rng.seed)
 	b._on_mode_chosen("ai_tactical")
 	b._on_map_chosen("random")
-	b._on_archetype_chosen(["marshal", "archmage", "ember", "tactician", "warden"][rng.randi() % 5])
+	b._on_archetype_chosen(Catalog.COMMANDERS.keys()[rng.randi() % 5])
 	var done := 0
 	var stuck := 0
 	while done < actions and b.state != b.State.GAME_OVER:
@@ -45,7 +45,7 @@ func _run() -> void:
 		stuck = 0
 		done += 1
 		var mine: Array = b._ready_units(b.team)
-		match rng.randi() % 7:
+		match rng.randi() % 8:
 			0, 1:  # click one of my ready units
 				if not mine.is_empty():
 					b._on_click(mine[rng.randi() % mine.size()].cell)
@@ -62,6 +62,10 @@ func _run() -> void:
 				match rng.randi() % 2:
 					0: b._on_roster_pressed(rng.randi() % maxi(1, b.units.size()))
 					1: _key(KEY_ESCAPE)
+			7:  # a Commander power, then a target if it asks for one
+				b._on_power_pressed(["command", "signature"][rng.randi() % 2])
+				if b.state == b.State.COMMANDING and not b._targets.is_empty() and rng.randf() < 0.8:
+					b._on_click(b._targets[rng.randi() % b._targets.size()])
 			6:  # end turn (button or Space)
 				if rng.randf() < 0.5:
 					b._on_end_pressed()

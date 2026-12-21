@@ -1,7 +1,7 @@
 class_name Catalog
 extends RefCounted
 ## All tunable game data: commanders, unit classes, abilities. Balance numbers live here.
-## The Commander never takes the field: he is the player, choosing an archetype and deciding
+## The Commander never takes the field: they are the player, choosing a class and deciding
 ## which unit acts when. Durations and cooldowns are counted in rounds.
 ##
 ## Ability fields:
@@ -26,19 +26,37 @@ const MAX_WOLVES := 2  # per side, at any one time
 ## Rounds a ranger needs after disengaging before it can do so again.
 const DISENGAGE_COOLDOWN := 2
 
-const ARCHETYPES := {
-	"marshal": {"name": "Swift Marshal",
-		"desc": "+1 Movement for every unit. Charge: melee attacks deal +2 after moving 3+ tiles this activation.",
-		"speed_bonus": 1, "charge_bonus": 2},
-	"archmage": {"name": "Archmage Regent", "desc": "+1 Action Point for every unit and +1 range on all spells.",
-		"ap_bonus": 1, "spell_range": 1},
-	"ember": {"name": "Ember Lord", "desc": "Burning blades: fire damage is +2 and melee attacks deal +1.",
-		"fire_bonus": 2, "melee_bonus": 1},
-	"tactician": {"name": "Grand Tactician",
-		"desc": "Flanking: when another of your units is within 2 tiles of the target, melee attacks deal +2 and ranged attacks and spells +1.",
-		"flank_melee": 2, "flank_ranged": 1, "flank_range": 2},
-	"warden": {"name": "Iron Warden", "desc": "Shield wall: your units gain +1 Armor while next to another of your units.",
-		"armor_bonus": 1},
+## Commanders lead from off the field. Each has a Command (a small power, usable again after its
+## cooldown) and a Signature (a big power, once per battle). A Commander uses at most one power a
+## round, for free, at any point in its side's turn.
+## target: "ready" (one of your units that hasn't had its turn), "ally" (any of yours),
+## "enemy_near" (an enemy within 2 tiles of one of your units), "enemy" (any enemy), "" (no target).
+const COMMANDERS := {
+	"barbarian": {"name": "Barbarian", "title": "Warlord of the Ash Steppe", "color": Color(0.85, 0.28, 0.16),
+		"command": {"name": "Battle Cry", "target": "ready", "cooldown": 2,
+			"desc": "One of your units that hasn't had its turn gets +1 Movement and deals +1 damage this round."},
+		"signature": {"name": "Rage", "rounds": 2,
+			"desc": "For 2 rounds your units deal +2 melee damage and take 1 less damage from every hit."}},
+	"bard": {"name": "Bard", "title": "Voice of the Crown", "color": Color(0.2, 0.75, 0.7),
+		"command": {"name": "Inspire", "target": "ready", "cooldown": 2,
+			"desc": "One of your units that hasn't had its turn gets +2 Movement this round."},
+		"signature": {"name": "Song of Rest", "rounds": 2,
+			"desc": "All your units heal 2 now, and get +2 Movement for 2 rounds."}},
+	"warlock": {"name": "Warlock", "title": "Keeper of the Green Pact", "color": Color(0.6, 0.35, 0.85),
+		"command": {"name": "Hex", "target": "enemy", "cooldown": 2, "rounds": 2,
+			"desc": "Curse any enemy: it takes +2 damage from every hit for 2 rounds."},
+		"signature": {"name": "Dark Pact",
+			"desc": "Each of your units loses 2 HP (never below 1). Those that haven't had their turn get +2 Action Points this round."}},
+	"fighter": {"name": "Fighter", "title": "Captain of the Line", "color": Color(0.3, 0.5, 0.95),
+		"command": {"name": "Rally", "target": "ally", "cooldown": 3,
+			"desc": "One of your units' abilities are all ready again: every cooldown is cleared."},
+		"signature": {"name": "Action Surge", "rounds": 1,
+			"desc": "This round each of your units can use a second ability on its turn, and those that haven't had their turn get +1 Action Point."}},
+	"monk": {"name": "Monk", "title": "Master of the Still Mind", "color": Color(0.95, 0.6, 0.2),
+		"command": {"name": "Stunning Strike", "target": "enemy_near", "cooldown": 2,
+			"desc": "An enemy within 2 tiles of one of your units loses 1 Action Point on its next turn."},
+		"signature": {"name": "Absolute Focus", "rounds": 2,
+			"desc": "For 2 rounds every one of your units gets +1 Action Point."}},
 }
 
 const UNITS := {
@@ -67,6 +85,10 @@ const STATUS_NAMES := {
 	"hidden": "Hidden",
 	"rooted": "Rooted",
 	"faith": "Shield of Faith",
+	"battle_cry": "Battle Cry",
+	"hex": "Hexed",
+	"dazed": "Stunned",
+	"surged": "Surged",
 }
 
 const ABILITIES := {

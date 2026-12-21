@@ -12,7 +12,7 @@ health, spells and reactions.
 
 ## Core loop
 1. **Rounds.** At the start of each round, **every unit gets its own points**: Movement equal to its
-   speed, plus 2 Action (and any Commander bonus). Nothing is shared, so acting last costs nothing.
+   speed, plus 2 Action (and anything a Commander power adds). Nothing is shared, so acting last costs nothing.
 2. **Alternating activations.** Sides take turns activating **one unit at a time**: one of yours,
    then one of theirs, and so on. If one side runs out of units, the other side activates its
    remaining units one after another. The side that goes first alternates each round.
@@ -26,20 +26,28 @@ health, spells and reactions.
 5. If you select a unit and press End Activation without doing anything, it **holds** for the round.
 
 ## Win / lose
-- **The Commander never takes the field.** He is the player: his archetype sets army-wide
+- **The Commander never takes the field.** They are the player: their class gives them powers to play during the battle, and they decide
   bonuses, and he decides which unit acts when.
 - **When all of a side's troops are gone, its Commander falls and that side loses.**
 - Summoned creatures (wolves, for example) don't count as troops: summons alone can't keep an army in the fight.
 
 ## Commanders (pick one per battle)
-Each commander gives the whole army one bonus:
-| Commander | Bonus |
-|---|---|
-| Swift Marshal | +1 Movement for every unit; Charge: melee +2 after moving 3+ tiles |
-| Archmage Regent | +1 Action for every unit, +1 range on all spells |
-| Ember Lord | Burning blades: fire damage +2, melee attacks +1 |
-| Grand Tactician | Flanking: when another of your units is within 2 tiles of the target, melee +2 and ranged/spells +1 |
-| Iron Warden | Shield wall: +1 Armor while next to another of your units |
+Commanders are D&D classes who lead from off the field, like a hero in a card game. Each has two
+powers. Once a round, at any point in your turn, the Commander can use **one** of them. It's free:
+it doesn't use up a unit's turn.
+- **Command:** a small power, ready again after its cooldown.
+- **Signature:** a big, battle-turning power, **once per battle**.
+
+There are no passive Commander bonuses: the choice shows up in *when* you play your powers.
+Portraits are rendered in Blender (tools/blender/commanders.py) into assets/ui/commanders/.
+
+| Commander | Command (small, reusable) | Signature (once per battle) |
+|---|---|---|
+| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +2 melee damage and take 1 less from every hit |
+| **Bard** | *Inspire* (every 2 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +2 Movement |
+| **Warlock** | *Hex* (every 2 rounds): any enemy takes +2 damage from every hit for 2 rounds | **Dark Pact**: each of your units loses 2 HP (never below 1); those that haven't had their turn get +2 Action this round |
+| **Fighter** | *Rally* (every 3 rounds): clear every cooldown on one of your units | **Action Surge**, this round: each unit can use a second ability on its turn; those that haven't had their turn get +1 Action |
+| **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +1 Action |
 
 ## Specialists ("Generals")
 | Class | Role | Abilities (first playable) |

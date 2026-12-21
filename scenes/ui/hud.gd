@@ -9,6 +9,7 @@ signal mode_chosen(mode: String)
 signal map_chosen(choice: String)
 signal restart_pressed
 signal roster_pressed(unit_index: int)
+signal power_pressed(which: String)  # "command" or "signature"
 
 var _turn_label: Label
 var _mp_pips: PipBar
@@ -33,6 +34,11 @@ var _overlay_box: VBoxContainer
 
 
 var _bars_layer: Control
+var _cmd_box: PanelContainer
+var _cmd_portrait: TextureRect
+var _cmd_name: Label
+var _cmd_buttons := {}
+var _portraits := {}
 
 
 func _ready() -> void:
@@ -49,6 +55,7 @@ func _ready() -> void:
 	_build_hover()
 	_build_help()
 	_build_end_turn()
+	_build_commander()
 	_build_overlay()
 
 
@@ -214,12 +221,146 @@ func show_map_select() -> void:
 func show_setup(team_name: String, color: Color, map_title := "") -> void:
 	_open_overlay("%s: choose your Commander" % team_name, color)
 	if map_title != "":
-		_overlay_box.add_child(_button("Battlefield: %s      New map" % map_title, func(): map_chosen.emit("again")))
-	for id: String in Catalog.ARCHETYPES:
-		var a: Dictionary = Catalog.ARCHETYPES[id]
-		var b := _button("%s\n%s" % [a["name"], a["desc"]], func(): archetype_chosen.emit(id))
-		b.custom_minimum_size = Vector2(560, 64)
-		_overlay_box.add_child(b)
+		var again := _button("Battlefield: %s      New map" % map_title, func(): map_chosen.emit("again"))
+		again.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_overlay_box.add_child(again)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_overlay_box.add_child(row)
+	for id: String in Catalog.COMMANDERS:
+		row.add_child(_commander_card(id))
+
+
+## A Commander to pick: portrait, name, and what its two powers do.
+func _commander_card(id: String) -> Control:
+	var cm: Dictionary = Catalog.COMMANDERS[id]
+	var col: Color = cm["color"]
+	var card := Button.new()
+	card.focus_mode = Control.FOCUS_NONE
+	card.custom_minimum_size = Vector2(300, 640)
+	card.pressed.connect(func(): archetype_chosen.emit(id))
+	var plain := StyleBoxFlat.new()
+	plain.bg_color = Color(0.08, 0.08, 0.1, 0.95)
+	plain.border_color = col.darkened(0.2)
+	plain.set_border_width_all(2)
+	plain.set_corner_radius_all(8)
+	var lit: StyleBoxFlat = plain.duplicate()
+	lit.border_color = col.lightened(0.3)
+	lit.set_border_width_all(4)
+	lit.bg_color = col.darkened(0.82)
+	card.add_theme_stylebox_override("normal", plain)
+	card.add_theme_stylebox_override("hover", lit)
+	card.add_theme_stylebox_override("pressed", lit)
+	var v := VBoxContainer.new()
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_theme_constant_override("separation", 6)
+	card.add_child(v)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 10)
+	var pic := TextureRect.new()
+	pic.texture = portrait(id)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.custom_minimum_size = Vector2(280, 300)
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(pic)
+	v.add_child(_label(cm["name"], 26, col.lightened(0.35)))
+	v.add_child(_label(cm["title"], 14, Color(1, 1, 1, 0.6)))
+	for which: String in ["command", "signature"]:
+		var p: Dictionary = cm[which]
+		var when := "every %d rounds" % p["cooldown"] if which == "command" else "once per battle"
+		v.add_child(_label("%s  (%s)" % [p["name"], when], 17, Color(1.0, 0.85, 0.5)))
+		var d := _label(p["desc"], 14, Color(1, 1, 1, 0.85))
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		d.custom_minimum_size = Vector2(276, 0)
+		v.add_child(d)
+	return card
+
+
+func _label(text: String, font_size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.modulate = color
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
+
+
+func portrait(id: String) -> Texture2D:
+	if not _portraits.has(id):
+		var path := "res://assets/ui/commanders/%s.png" % id
+		_portraits[id] = load(path) if ResourceLoader.exists(path) else null
+	return _portraits[id]
+
+
+## Your Commander, bottom centre beside End Turn: portrait and the two power buttons.
+## info: {} hides it; otherwise id, name, title, color, command, signature, *_state, *_ok, *_why, aiming, acted.
+func show_commander(info: Dictionary) -> void:
+	_cmd_box.visible = not info.is_empty()
+	if info.is_empty():
+		return
+	_cmd_portrait.texture = portrait(info["id"])
+	_cmd_name.text = "%s%s" % [info["name"], "  -  has acted this round" if info["acted"] else ""]
+	_cmd_name.modulate = (info["color"] as Color).lightened(0.35)
+	for which: String in ["command", "signature"]:
+		var b: Button = _cmd_buttons[which]
+		var p: Dictionary = info[which]
+		b.text = "%s\n%s" % [p["name"], info[which + "_state"]]
+		b.disabled = not info[which + "_ok"]
+		b.tooltip_text = p["desc"] + ("" if info[which + "_why"] == "" else "\n\n" + info[which + "_why"])
+		var st: StyleBoxFlat = b.get_theme_stylebox("normal")
+		st.border_color = Color(1, 0.9, 0.5) if info["aiming"] and which == "command" else (info["color"] as Color)
+
+
+func _build_commander() -> void:
+	_cmd_box = PanelContainer.new()
+	add_child(_cmd_box)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_cmd_box.add_child(row)
+	_cmd_portrait = TextureRect.new()
+	_cmd_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_cmd_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_cmd_portrait.custom_minimum_size = Vector2(104, 130)
+	_cmd_portrait.tooltip_text = "Your Commander. Once a round, at any point in your turn, they can use one power. It's free: it doesn't use up a unit's turn."
+	_cmd_portrait.mouse_filter = Control.MOUSE_FILTER_PASS
+	row.add_child(_cmd_portrait)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	row.add_child(v)
+	_cmd_name = Label.new()
+	_cmd_name.add_theme_font_size_override("font_size", 15)
+	v.add_child(_cmd_name)
+	for which: String in ["command", "signature"]:
+		var b := _button("", func(): power_pressed.emit(which))
+		b.custom_minimum_size = Vector2(210, 48)
+		b.add_theme_font_size_override("font_size", 15)
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(0.13, 0.12, 0.16, 0.95) if which == "command" else Color(0.2, 0.14, 0.08, 0.95)
+		st.set_border_width_all(2)
+		st.set_corner_radius_all(6)
+		st.content_margin_left = 10
+		var hover: StyleBoxFlat = st.duplicate()
+		hover.bg_color = st.bg_color.lightened(0.15)
+		var off: StyleBoxFlat = st.duplicate()
+		off.bg_color = Color(0.1, 0.1, 0.11, 0.8)
+		off.border_color = Color(1, 1, 1, 0.12)
+		b.add_theme_stylebox_override("normal", st)
+		b.add_theme_stylebox_override("hover", hover)
+		b.add_theme_stylebox_override("pressed", hover)
+		b.add_theme_stylebox_override("disabled", off)
+		b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.4))
+		v.add_child(b)
+		_cmd_buttons[which] = b
+	_cmd_box.visible = false
+	# Sits just left of the End Turn button.
+	_cmd_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 0)
+	_cmd_box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_cmd_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_cmd_box.offset_right = -170
+	_cmd_box.offset_left = _cmd_box.offset_right - _cmd_box.get_combined_minimum_size().x
+	_cmd_box.offset_bottom = -40
 
 
 func show_game_over(text: String, color: Color) -> void:

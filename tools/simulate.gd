@@ -10,10 +10,10 @@ extends SceneTree
 ## ai20:              tactical vs greedy over every Commander pairing, tactical on each side (20 matches).
 ## Writes match<N>.json (stats) and match<N>_log.txt (battle log) per match to <out_dir>.
 
-const PAIRINGS := [["marshal", "archmage"], ["ember", "marshal"], ["marshal", "tactician"],
-	["warden", "marshal"], ["archmage", "ember"], ["tactician", "archmage"], ["archmage", "warden"],
-	["ember", "tactician"], ["warden", "ember"], ["tactician", "warden"]]
-const ARCHETYPES := ["marshal", "archmage", "ember", "tactician", "warden"]
+const PAIRINGS := [["barbarian", "bard"], ["warlock", "barbarian"], ["barbarian", "fighter"],
+	["monk", "barbarian"], ["bard", "warlock"], ["fighter", "bard"], ["bard", "monk"],
+	["warlock", "fighter"], ["monk", "warlock"], ["fighter", "monk"]]
+const COMMANDERS := ["barbarian", "bard", "warlock", "fighter", "monk"]
 const MAX_ROUNDS := 30
 
 var b: Node
@@ -37,7 +37,7 @@ func _run() -> void:
 	var matches := []
 	if mode == "ai":
 		for i in 10:
-			var a: String = ARCHETYPES[i % 5]
+			var a: String = COMMANDERS[i % 5]
 			matches.append({"azure": a, "crimson": a,
 				"levels": ["tactical", "greedy"] if i < 5 else ["greedy", "tactical"]})
 	elif mode == "ai20":

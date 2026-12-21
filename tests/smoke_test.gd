@@ -46,16 +46,16 @@ func _run() -> void:
 	root.add_child(b)
 	await process_frame
 	check(b.units.size() == 10 and find(0, "commander") == null, "5 specialists per side, no commander on the board")
-	b.start_battle("marshal", "ember")
+	b.start_battle("barbarian", "warlock")
 	check(b.round_num == 1 and b.team == 0, "Round 1: Azure activates first")
 	check(find(0, "paladin").ap_left == 2 and find(0, "wizard").ap_left == 2, "Every unit has its own 2 Action Points")
-	check(find(0, "paladin").move_left == 4 and find(1, "paladin").move_left == 3, "Swift Marshal gives +1 speed")
+	check(find(0, "paladin").move_left == 3 and find(1, "paladin").move_left == 3, "Every unit starts the round with its own Movement")
 
 	# Moving commits the activation to that unit.
 	var pal := find(0, "paladin")
 	b._select(pal)
 	await b._move(pal, Vector2i(3, 10))
-	check(pal.cell == Vector2i(3, 10) and pal.move_left == 3 and find(0, "wizard").move_left == 4 and b.active_unit == pal, "Walking spends only the paladin's own Movement; it becomes the active unit")
+	check(pal.cell == Vector2i(3, 10) and pal.move_left == 2 and find(0, "wizard").move_left == 3 and b.active_unit == pal, "Walking spends only the paladin's own Movement; it becomes the active unit")
 	check(b._can_use(find(0, "wizard"), "magic_missile") != "", "Other units can't act mid-activation")
 
 	var rr := find(1, "ranger")
@@ -87,7 +87,7 @@ func _run() -> void:
 	check(Vector2i(3, 8) in b._valid_targets(wiz, "fireball"), "Fireball can target the forest at range 2")
 	await b._use_ability(wiz, "fireball", Vector2i(3, 8))
 	check(b.grid.terrain[Vector2i(3, 8)] == BattleGrid.Terrain.BURNING, "Fireball sets the forest ablaze")
-	check(wiz.ap_left == 0 and wiz.move_left == 3 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3: both Action Points plus 1 borrowed Movement; 2-round cooldown")
+	check(wiz.ap_left == 0 and wiz.move_left == 2 and wiz.cooldowns.get("fireball", 0) == 2, "Fireball costs 3: both Action Points plus 1 borrowed Movement; 2-round cooldown")
 	b._end_activation()
 
 	# Cover halves ranged damage.
@@ -154,6 +154,44 @@ func _run() -> void:
 	rp.statuses["faith"] = 2
 	check(b._armor(rp) == before_armor + 2, "Shield of Faith gives +2 Armor")
 	rp.statuses.erase("faith")
+	# Commander powers.
+	var foe := find(0, "paladin")
+	var strike: Dictionary = Catalog.ABILITIES["smite"]
+	var plain: int = b._compute_damage(foe, rp, strike)
+	b.team_fx[0]["rage"] = 2
+	check(b._compute_damage(foe, rp, strike) == plain + 2, "Rage: your units deal +2 melee damage")
+	b.team_fx[0].erase("rage")
+	b.team_fx[1]["rage"] = 2
+	check(b._compute_damage(foe, rp, strike) == plain - 1, "Rage: your units take 1 less damage")
+	b.team_fx[1].erase("rage")
+	rp.statuses["hex"] = 2
+	check(b._compute_damage(foe, rp, strike) == plain + 2, "Hex: the cursed unit takes +2 from every hit")
+	rp.statuses.erase("hex")
+	var keep_team: int = b.team
+	var keep_state = b.state
+	b.team = 0
+	b.state = b.State.IDLE
+	b.power_round[0] = 0
+	b.power_round[1] = 0
+	check(b.power_blocked(0, "signature") == "", "The Barbarian can call Rage")
+	b.use_power(0, "signature")
+	check(b.team_fx[0].has("rage") and b.sig_used[0], "Rage is in force and spent")
+	check(b.power_blocked(0, "command").contains("already acted"), "A Commander uses one power a round")
+	b.power_round[0] = 0
+	check(b.power_blocked(0, "signature").contains("used"), "A Signature works once per battle")
+	var mover := find(0, "ranger")
+	var mp: int = mover.move_left
+	b.use_power(0, "command", mover.cell)
+	check(mover.move_left == mp + 1 and mover.statuses.has("battle_cry") and b.cmd_cooldown[0] == 2, "Battle Cry: +1 Movement, +1 damage, then a 2-round wait")
+	check(b.power_blocked(0, "command") != "", "...and the Command waits for its cooldown")
+	mover.statuses.erase("battle_cry")
+	mover.move_left = mp
+	b.team_fx[0].clear()
+	b.sig_used[0] = false
+	b.cmd_cooldown[0] = 0
+	b.power_round[0] = 0
+	b.team = keep_team
+	b.state = keep_state
 	b.team = 1
 
 	# The rogue: stride, tumble, Sneak Attack and Vanish.
@@ -165,14 +203,14 @@ func _run() -> void:
 	check(run.has(Vector2i(20, 0)) and not run.has(Vector2i(21, 0)), "The rogue walks 2 tiles per point")
 	check(b.reach_for(rog, 1)["costs"].has(Vector2i(16, 0)), "The rogue tumbles through an enemy")
 	var sneak: Dictionary = Catalog.ABILITIES["sneak_attack"]
-	check(b._compute_damage(rog, vic, sneak) == 4, "Sneak Attack head-on: 4 damage + 1 burning blades - 1 armor")
+	check(b._compute_damage(rog, vic, sneak) == 3, "Sneak Attack head-on: 4 damage - 1 armor")
 	var ground: int = g.terrain[rog.cell]
 	b._select(rog)
 	check(b._can_use(rog, "vanish").contains("cover"), "The rogue can't vanish out in the open")
 	g.terrain[rog.cell] = BattleGrid.Terrain.FOREST
 	await b._use_ability(rog, "vanish", rog.cell)
 	g.terrain[rog.cell] = ground
-	check(rog.statuses.has("hidden") and b._compute_damage(rog, vic, sneak) == 8 and not rog.acted, "Vanish hides the rogue without using its ability, and adds 4 to Sneak Attack")
+	check(rog.statuses.has("hidden") and b._compute_damage(rog, vic, sneak) == 7 and not rog.acted, "Vanish hides the rogue without using its ability, and adds 4 to Sneak Attack")
 	check(b._concealed(Vector2i(14, 0), rog.cell, Catalog.ABILITIES["shoot"]) and b._concealed(vic.cell, rog.cell, Catalog.ABILITIES["strike"]), "Enemies can't target a hidden rogue at all, even from next to her")
 	b._apply_damage(rog, 1, Color.WHITE)
 	check(not rog.statuses.has("hidden"), "Damage reveals a hidden rogue")
@@ -221,7 +259,7 @@ func _run() -> void:
 	var pb: Node = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(pb)
 	await process_frame
-	pb.start_battle("warden", "ember")
+	pb.start_battle("monk", "warlock")
 	var worst := 1.0
 	for turn in 4:
 		pb.rig.rotation_degrees.y = 45.0 + 90.0 * turn
@@ -247,7 +285,7 @@ func _run() -> void:
 	var eb: Node = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(eb)
 	await process_frame
-	eb.start_battle("warden", "archmage")
+	eb.start_battle("monk", "bard")
 	var er := find_in(eb, 0, "ranger")
 	for u: Unit in eb.units:
 		if u.team == 0 and u != er:
@@ -257,7 +295,7 @@ func _run() -> void:
 	eb._select(er)
 	check(er.move_left == 6 and er.ap_left == 2 and not eb.reach["costs"].is_empty(), "The last unit to activate still has all of its own points")
 	check(eb.reach["costs"].values().max() == 8, "A unit can walk its 6 Movement plus 2 borrowed Action")
-	check(find_in(eb, 1, "ranger").ap_left == 3, "Archmage Regent gives every unit +1 Action")
+	check(find_in(eb, 1, "ranger").ap_left == 2, "Every unit has 2 Action unless a power adds more")
 	var ep := find_in(eb, 0, "paladin")
 	ep.activated = false
 	ep.move_left = 1
@@ -277,7 +315,7 @@ func _run() -> void:
 	var b2: Node = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(b2)
 	await process_frame
-	b2.start_battle("warden", "archmage")
+	b2.start_battle("monk", "bard")
 	var ais := [BattleAI.new(b2, "tactical"), BattleAI.new(b2, "greedy")]
 	var start_positions := {}
 	for u: Unit in b2.units:
@@ -300,7 +338,7 @@ func _run() -> void:
 	await process_frame
 	b3._on_mode_chosen("ai_tactical")
 	b3._on_map_chosen("random")
-	b3._on_archetype_chosen("warden")
+	b3._on_archetype_chosen("monk")
 	check(b3.state != b3.State.SETUP and b3.archetypes[1] != "", "Choosing a Commander vs AI starts the battle; AI picks its own Commander")
 	var first: Unit = b3._ready_units(0)[0]
 	b3._select(first)

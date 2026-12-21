@@ -46,16 +46,17 @@ There is no healing: protection comes from Arcane Shield, Shield of Faith, cover
 
 ## 2. Damage, in order
 1. Base damage
-2. \+ Ember Lord fire bonus (+1, Fireball only)
-3. \+ Grand Tactician flank (+2 melee / +1 ranged or spell, if another of your units is within 2 of the target)
-4. \+ Swift Marshal Charge (+2 melee, if the attacker spent 3+ movement this activation)
+2. \+ Barbarian powers: Rage (+2 melee) and Battle Cry (+1)
+3. \+ Sneak Attack bonus (+4 if the Rogue is Hidden or another of your units is next to the target)
+4. \+ 2 if the target is **Hexed** (Warlock)
 5. \+ height advantage (ranged and spells only: +1 per level the attacker stands above the target)
 6. \+ 2 if the target stands on **ice**
-7. − **Armor**: base armor, +1 Iron Warden shield wall, +1 cover (ranged and
+7. − **Armor**: base armor, +2 Shield of Faith, +1 cover (ranged and
    spells), +1 if the target stands higher than the attacker. **Magic Missile skips this whole step.**
 8. − 1 if a friendly **Paladin** is within 1 tile (its own aura covers itself). Magic Missile does
    **not** skip this.
-9. Minimum 1. Arcane Shield absorbs damage before HP.
+9. − 1 if the target's side is in a **Rage** (Barbarian)
+10. Minimum 1. Arcane Shield absorbs damage before HP.
 
 **Cover:** a target standing in a forest, or directly behind a forest or low wall from the attacker's
 point of view. An attacker standing higher than the wall shoots over it and gets no penalty. For area
@@ -70,13 +71,17 @@ edge; a tower fills its four tiles completely.
 This applies to both sides, and area spells aimed at a tile still hit inside it.
 
 ## 3. Commanders
-| Commander | Effect | Notes from play and simulation |
+Once a round, at any point in your turn, your Commander can use one power, for free. The Command
+can be used again after its cooldown (counted in rounds); the Signature works once per battle.
+"2 rounds" means this round and the next.
+
+| Commander | Command (small, reusable) | Signature (once per battle) |
 |---|---|---|
-| **Swift Marshal** | +1 Movement for every unit (summons too). **Charge:** melee +2 after spending 3+ movement this activation | Speed adds up over a game. Charge mostly helps the Paladin and wolves |
-| **Archmage Regent** | +1 Action for every unit. +1 range on **spells**: Magic Missile, Fireball, Thorn Lash, Entangle | Doesn't extend Arcane Shield, Teleport or Fog (they aren't tagged as spells) |
-| **Ember Lord** | Burning blades: fire damage +2 and melee attacks +1 | Melee bonus covers the Paladin, Rogue and wolves |
-| **Grand Tactician** | Flanking: another of your units within 2 tiles of the target → melee +2, ranged or spell +1. Works on every target of an area attack | Rarely matters today because there's so little melee. A Rogue would make it shine |
-| **Iron Warden** | Shield wall: +1 Armor while next to another of your units (wolves count) | Stacks with cover and high ground: a big part of the slog |
+| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +2 melee damage and take 1 less from every hit |
+| **Bard** | *Inspire* (every 2 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +2 Movement |
+| **Warlock** | *Hex* (every 2 rounds): any enemy takes +2 damage from every hit for 2 rounds | **Dark Pact**: each of your units loses 2 HP (never below 1); those that haven't had their turn get +2 Action this round |
+| **Fighter** | *Rally* (every 3 rounds): clear every cooldown on one of your units | **Action Surge**, this round: each unit can use a second ability on its turn; those that haven't had their turn get +1 Action |
+| **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +1 Action |
 
 ## 4. Units
 
@@ -92,7 +97,7 @@ This applies to both sides, and area spells aimed at a tile still hit inside it.
 | Ability | AP | Range | Effect | Cooldown | Notes |
 |---|---|---|---|---|---|
 | Magic Missile | 1 | 6 | 3 arcane, **ignores all armor** | — | Still reduced by Aura, absorbed by shields; blocked by fog; needs line of sight |
-| Fireball | 3 | 2–5 | 5 fire to **everyone** in a 3×3, **allies included** | 2 | Ignites forests (burn for 2 rounds, 3 damage at round start) and melts ice into water. Ember Lord +2 |
+| Fireball | 3 | 2–5 | 5 fire to **everyone** in a 3×3, **allies included** | 2 | Ignites forests (burn for 2 rounds, 3 damage at round start) and melts ice into water. |
 | Arcane Shield | 2 | 4 (or self) | Absorbs the next 6 damage | 2 | Stacks if recast. Doesn't expire |
 | Teleport | 3 | 6 | Move to any empty tile within line of sight | 3 | **Works while rooted**. Uses up the ability for the activation |
 

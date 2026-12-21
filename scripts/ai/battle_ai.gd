@@ -47,6 +47,9 @@ func _on(feature: String) -> bool:
 func take_activation() -> Dictionary:
 	var t: int = b.team
 	var start_round: int = b.round_num
+	_use_power(t)
+	if b.state == b.State.GAME_OVER:
+		return {"unit": "", "held": false}
 	var ready: Array = b._ready_units(t)
 	_threat = {}
 	if _on("threat") or _on("save_heals"):
@@ -98,6 +101,82 @@ func take_activation() -> Dictionary:
 
 
 ## True while this unit's activation is still open (the game may have ended it on its own).
+## The Commander: once a round, before a unit acts, use the Signature when the fight is on and it
+## will pay off most, otherwise the Command where it helps.
+func _use_power(t: int) -> void:
+	if b.power_round[t] == b.round_num or b.archetypes[t] == "":
+		return
+	var mine: Array[Unit] = []
+	var foes: Array[Unit] = []
+	for u: Unit in b.units:
+		(mine if u.team == t else foes).append(u)
+	if mine.is_empty() or foes.is_empty():
+		return
+	var ready: Array = b._ready_units(t)
+	var gap := 99
+	var engaged := 0  # my units within 4 tiles of an enemy
+	for u in mine:
+		var d := 99
+		for o in foes:
+			d = mini(d, BattleGrid.dist(u.cell, o.cell))
+		gap = mini(gap, d)
+		if d <= 4:
+			engaged += 1
+	var hurt := 0
+	for u in mine:
+		hurt += u.max_hp - u.hp
+	var id: String = b.archetypes[t]
+	if b.power_blocked(t, "signature") == "":
+		var go := false
+		match id:
+			"barbarian":
+				go = engaged >= 3
+			"bard":
+				go = hurt >= 14 or (engaged >= 2 and ready.size() >= 4 and b.round_num >= 2)
+			"warlock":
+				var sturdy := mine.filter(func(u: Unit) -> bool: return u.hp >= 8).size()
+				go = engaged >= 3 and ready.size() >= 4 and sturdy >= 4
+			"fighter":
+				go = engaged >= 3 and ready.size() >= 4
+			"monk":
+				go = gap <= 6 and ready.size() >= 4
+		if go:
+			b.use_power(t, "signature")
+			return
+	if b.power_blocked(t, "command") != "":
+		return
+	var cells: Array[Vector2i] = b.power_targets(t)
+	var pick := BattleGrid.NO_CELL
+	var best := 0.0
+	for c in cells:
+		var u: Unit = b.grid.units.get(c)
+		var near := 99
+		for o in (foes if u.team == t else mine):
+			near = mini(near, BattleGrid.dist(u.cell, o.cell))
+		var v := 0.0
+		match id:
+			"barbarian":  # a ready unit about to fight, melee first
+				if near <= b.speed_of(u) + 2:
+					v = 1.0 + (1.0 if ROLE[u.type_id] == "melee" else 0.3) - near * 0.05
+			"bard":
+				v = 1.0 + (0.5 if ROLE[u.type_id] == "melee" else 0.0) if near <= b.speed_of(u) + 3 and near > 1 else 0.0
+			"warlock":  # the enemy we're most likely to bring down
+				if near <= 6:
+					v = VALUE.get(u.type_id, 1.0) * (2.0 - float(u.hp) / u.max_hp) + (0.5 if _threatened(u) else 0.0)
+			"fighter":
+				for k: String in u.cooldowns:
+					if k != "disengage":
+						v += u.cooldowns[k]
+				v *= 0.6 if u.activated else 1.0
+			"monk":
+				v = VALUE.get(u.type_id, 1.0) * (1.5 if not u.activated else 1.0)
+		if v > best:
+			best = v
+			pick = c
+	if pick != BattleGrid.NO_CELL and best >= 1.0:
+		b.use_power(t, "command", pick)
+
+
 func _still_mine(u: Unit, t: int, start_round: int) -> bool:
 	return b.state != b.State.GAME_OVER and b.round_num == start_round and is_instance_valid(u) \
 		and u in b.units and not u.activated and b.team == t
@@ -378,12 +457,6 @@ func _pos_score(u: Unit, after_acting := false) -> float:
 			s -= minf(thr * 0.35, pool) * VALUE[u.type_id] * frag
 			if thr * 0.6 >= pool:
 				s -= 3.0 * VALUE[u.type_id] * frag  # likely to die here
-		# Iron Warden's shield wall rewards standing together.
-		if Catalog.ARCHETYPES[b.archetypes[u.team]].has("armor_bonus"):
-			for o: Unit in b.units:
-				if o != u and o.team == u.team and BattleGrid.dist(o.cell, u.cell) <= 1:
-					s += 0.8
-					break
 	return s
 
 

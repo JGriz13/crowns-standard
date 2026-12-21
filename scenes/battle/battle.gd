@@ -7,12 +7,13 @@ extends Node3D
 ## units to activate, the other side activates its remaining units in a row. When every unit
 ## has activated, the round ends. The side that goes first alternates each round.
 
-enum State { SETUP, IDLE, TARGETING, BUSY, GAME_OVER }
+enum State { SETUP, IDLE, TARGETING, COMMANDING, BUSY, GAME_OVER }
 
 ## Emitted as a round closes, with each side's unspent points (used by tools/simulate.gd).
 signal round_ended(round_num: int, mp_left: Array[int], ap_left: Array[int])
 ## Emitted after an ability resolves; `before` maps each unit to [hp + shield, hp, team] beforehand.
 signal ability_used(unit: Unit, id: String, before: Dictionary)
+signal power_used(t: int, which: String)
 
 const TEAM_NAMES: Array[String] = ["Azure Host", "Crimson Host"]
 const TEAM_COLORS: Array[Color] = [Color(0.25, 0.45, 0.95), Color(0.85, 0.22, 0.2)]
@@ -41,7 +42,11 @@ var hud: Hud
 var rig: CameraRig
 var units: Array[Unit] = []
 var zones: Array[Dictionary] = []  # {type, center, radius, team, turns, node}
-var archetypes: Array[String] = ["", ""]
+var archetypes: Array[String] = ["", ""]  # each side's Commander (a Catalog.COMMANDERS id)
+var cmd_cooldown: Array[int] = [0, 0]     # rounds until the Command can be used again
+var sig_used: Array[bool] = [false, false]
+var power_round: Array[int] = [0, 0]      # the round each Commander last used a power
+var team_fx: Array[Dictionary] = [{}, {}]  # Signature effects in force: id -> rounds left
 var team := 0                       # side whose activation it is
 var round_num := 1
 var state := State.SETUP
@@ -86,6 +91,7 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.end_turn_pressed.connect(_on_end_pressed)
+	hud.power_pressed.connect(_on_power_pressed)
 	hud.ability_pressed.connect(_on_ability_button)
 	hud.mode_chosen.connect(_on_mode_chosen)
 	hud.map_chosen.connect(_on_map_chosen)
@@ -228,7 +234,7 @@ func _on_archetype_chosen(id: String) -> void:
 	archetypes[_setup_team] = id
 	_setup_team += 1
 	if _setup_team < 2 and ai_teams[_setup_team]:
-		var keys := Catalog.ARCHETYPES.keys()
+		var keys := Catalog.COMMANDERS.keys()
 		archetypes[_setup_team] = keys[randi() % keys.size()]
 		_setup_team += 1
 	if _setup_team < 2:
@@ -243,7 +249,7 @@ func start_battle(arch0: String, arch1: String) -> void:
 	hud.add_log("Battlefield: [b]%s[/b]" % map_title())
 	for t in 2:
 		hud.add_log("%s%s is led by the [b]%s[/b]." % [TEAM_NAMES[t], " (AI)" if ai_teams[t] else "",
-			Catalog.ARCHETYPES[archetypes[t]]["name"]])
+			Catalog.COMMANDERS[archetypes[t]]["name"]])
 	hud.hide_overlay()
 	_start_round()
 
@@ -277,11 +283,16 @@ func _run_ai() -> void:
 func _start_round() -> void:
 	hud.add_log("[b]Round %d[/b]: %s moves first." % [round_num, TEAM_NAMES[_first_team()]])
 	hud.show_banner("Round %d" % round_num, Color(0.95, 0.9, 0.75))
+	for t in 2:
+		cmd_cooldown[t] = maxi(0, cmd_cooldown[t] - 1)
 	for u in units.duplicate():
 		u.activated = false
 		u.acted = false
 		u.move_left = speed_of(u)
 		u.ap_left = action_of(u)
+		if u.statuses.has("dazed"):
+			u.ap_left = maxi(0, u.ap_left - 1)
+			u.statuses.erase("dazed")
 		u.moved = 0
 		for k: String in u.cooldowns.keys():
 			u.cooldowns[k] -= 1
@@ -294,14 +305,14 @@ func _start_round() -> void:
 	_begin_activation(_first_team())
 
 
-## A unit's movement allowance per round, including Commander bonuses.
+## A unit's movement allowance per round, including Commander powers in force.
 func speed_of(u: Unit) -> int:
-	return u.data["move"] + Catalog.ARCHETYPES[archetypes[u.team]].get("speed_bonus", 0)
+	return u.data["move"] + (2 if team_fx[u.team].has("song") else 0)
 
 
 ## A unit's Action Points per round, including Commander bonuses.
 func action_of(u: Unit) -> int:
-	return UNIT_AP + Catalog.ARCHETYPES[archetypes[u.team]].get("ap_bonus", 0)
+	return UNIT_AP + (1 if team_fx[u.team].has("focus") else 0)
 
 
 ## Everything this unit can still spend. Movement and Action trade 1:1, so an ability may borrow
@@ -404,8 +415,8 @@ func _end_round() -> void:
 	round_ended.emit(round_num, mp_left, ap_left)
 	for u in units:
 		for s: String in u.statuses.keys():
-			if s == "rooted":
-				continue  # cleared when the rooted unit finishes an activation
+			if s == "rooted" or s == "dazed":
+				continue  # rooted: cleared when the unit finishes a turn; dazed: at its next turn
 			u.statuses[s] -= 1
 			if u.statuses[s] <= 0:
 				u.statuses.erase(s)
@@ -418,6 +429,12 @@ func _end_round() -> void:
 		else:
 			z["node"].queue_free()
 	zones = kept
+	for t in 2:
+		for k: String in team_fx[t].keys():
+			team_fx[t][k] -= 1
+			if team_fx[t][k] <= 0:
+				team_fx[t].erase(k)
+				hud.add_log("%s's %s ends." % [TEAM_NAMES[t], _power_name(t, "signature")])
 	grid.tick_burning()
 	round_num += 1
 	_start_round()
@@ -542,6 +559,12 @@ func _on_click(c: Vector2i) -> void:
 	if c == BattleGrid.NO_CELL:
 		return
 	var u: Unit = grid.units.get(c)
+	if state == State.COMMANDING:
+		if c in _targets:
+			use_power(team, "command", c)
+		else:
+			_cancel()
+		return
 	if state == State.TARGETING:
 		if c in _targets:
 			_use_ability(selected, ability_id, c)
@@ -578,7 +601,9 @@ func _on_click(c: Vector2i) -> void:
 
 
 func _cancel() -> void:
-	if state == State.TARGETING:
+	if state == State.COMMANDING:
+		_end_commanding()
+	elif state == State.TARGETING:
 		_select(selected)
 	elif state == State.IDLE and active_unit == null:
 		_deselect()
@@ -813,8 +838,6 @@ func _max_range(u: Unit, ab: Dictionary) -> int:
 	var r: int = ab["range"]
 	if ab.get("kind", "") == "ranged" and grid.height[u.cell] >= 1:
 		r += 1
-	if ab.get("kind", "") == "spell" and archetypes[u.team] != "":
-		r += Catalog.ARCHETYPES[archetypes[u.team]].get("spell_range", 0)
 	return r
 
 
@@ -876,6 +899,9 @@ func _use_ability(u: Unit, id: String, c: Vector2i) -> void:
 	_pay_action(u, ab["cost"])
 	if not ab.get("quick", false):
 		u.acted = true
+		if team_fx[u.team].has("surge") and not u.statuses.has("surged"):
+			u.acted = false  # Action Surge: one more ability this turn
+			u.statuses["surged"] = 1
 	var cd := _cooldown_of(ab)
 	if cd > 0:
 		u.cooldowns[id] = cd
@@ -1015,11 +1041,6 @@ func _in_zone(z: Dictionary, c: Vector2i) -> bool:
 
 func _armor(u: Unit) -> int:
 	var a: int = u.data["armor"]
-	if archetypes[u.team] != "" and Catalog.ARCHETYPES[archetypes[u.team]].has("armor_bonus"):
-		for o in units:
-			if o != u and o.team == u.team and BattleGrid.dist(o.cell, u.cell) <= 1:
-				a += Catalog.ARCHETYPES[archetypes[u.team]]["armor_bonus"]
-				break
 	if u.statuses.has("faith"):
 		a += 2
 	return a
@@ -1028,15 +1049,10 @@ func _armor(u: Unit) -> int:
 func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 	var d: int = ab["damage"]
 	var kind: String = ab.get("kind", "melee")
-	var arch: Dictionary = Catalog.ARCHETYPES[archetypes[att.team]]
-	if ab.get("school", "") == "fire":
-		d += arch.get("fire_bonus", 0)
-	if kind == "melee":
-		d += arch.get("melee_bonus", 0)
-	if arch.has("flank_melee") and _flanked(att, t, arch["flank_range"]):
-		d += arch["flank_melee"] if kind == "melee" else arch["flank_ranged"]
-	if kind == "melee" and arch.has("charge_bonus") and att.moved >= 3:
-		d += arch["charge_bonus"]
+	if kind == "melee" and team_fx[att.team].has("rage"):
+		d += 2
+	if att.statuses.has("battle_cry"):
+		d += 1
 	if ab.has("sneak") and (att.statuses.has("hidden") or _flanked(att, t)):
 		d += ab["sneak"]
 	if kind != "melee":
@@ -1046,6 +1062,10 @@ func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 	if not ab.get("pierce", false):
 		d -= _armor(t) + _terrain_armor(att, t, ab).size()
 	d -= _defense_bonus(t)
+	if team_fx[t.team].has("rage"):
+		d -= 1
+	if t.statuses.has("hex"):
+		d += 2
 	return maxi(d, 1)
 
 
@@ -1174,10 +1194,193 @@ func _has_quick(u: Unit) -> bool:
 	return false
 
 
+# --- Commander powers -----------------------------------------------------
+
+func _power(t: int, which: String) -> Dictionary:
+	return Catalog.COMMANDERS[archetypes[t]][which] if archetypes[t] != "" else {}
+
+
+func _power_name(t: int, which: String) -> String:
+	return _power(t, which).get("name", "")
+
+
+## Why side t's Commander can't use this power right now ("" = it can).
+func power_blocked(t: int, which: String) -> String:
+	if archetypes[t] == "" or state == State.SETUP or state == State.GAME_OVER:
+		return "No battle in progress."
+	if t != team:
+		return "Wait for your side's turn."
+	if power_round[t] == round_num:
+		return "Your Commander has already acted this round."
+	if which == "command" and cmd_cooldown[t] > 0:
+		return "%s is ready again in %d round%s." % [_power_name(t, which), cmd_cooldown[t], "" if cmd_cooldown[t] == 1 else "s"]
+	if which == "signature" and sig_used[t]:
+		return "%s has been used this battle." % _power_name(t, which)
+	if which == "command" and power_targets(t).is_empty():
+		return "No one to use %s on right now." % _power_name(t, which)
+	return ""
+
+
+## Cells the Command can be aimed at.
+func power_targets(t: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	var how: String = _power(t, "command").get("target", "")
+	for u in units:
+		var ok := false
+		match how:
+			"ready":
+				ok = u.team == t and not u.activated
+			"ally":
+				ok = u.team == t
+			"enemy":
+				ok = u.team != t
+			"enemy_near":
+				if u.team != t:
+					for o in units:
+						if o.team == t and BattleGrid.dist(o.cell, u.cell) <= 2:
+							ok = true
+							break
+		if ok:
+			out.append(u.cell)
+	return out
+
+
+## The power button was pressed: the Signature goes off at once; the Command asks for a target.
+func _on_power_pressed(which: String) -> void:
+	if not _human_turn() or (state != State.IDLE and state != State.TARGETING):
+		return
+	var why := power_blocked(team, which)
+	if why != "":
+		hud.add_log(why)
+		return
+	if which == "signature":
+		use_power(team, "signature")
+		return
+	state = State.COMMANDING
+	ability_id = ""
+	_targets = power_targets(team)
+	_clear(_range_layer)
+	_clear(_aoe_layer)
+	var enemy: bool = _power(team, "command")["target"].begins_with("enemy")
+	_show_cells(_targets, ENEMY_COLOR if enemy else ALLY_COLOR)
+	hud.add_log("%s: choose a unit (right-click to cancel)." % _power_name(team, "command"))
+	_refresh_all()
+
+
+func _end_commanding() -> void:
+	_targets.clear()
+	_clear(_range_layer)
+	if selected and is_instance_valid(selected) and _is_controllable(selected):
+		_select(selected)
+	else:
+		state = State.IDLE
+		_deselect()
+		_refresh_all()
+
+
+## Use side t's Command (on the unit at c) or Signature. Callers check power_blocked first.
+func use_power(t: int, which: String, c := BattleGrid.NO_CELL) -> void:
+	var cm: Dictionary = Catalog.COMMANDERS[archetypes[t]]
+	var p: Dictionary = cm[which]
+	var color: Color = cm["color"]
+	power_round[t] = round_num
+	if which == "command":
+		cmd_cooldown[t] = p["cooldown"]
+	else:
+		sig_used[t] = true
+		if p.has("rounds"):
+			team_fx[t][{"barbarian": "rage", "bard": "song", "fighter": "surge", "monk": "focus"}[archetypes[t]]] = p["rounds"]
+	var target: Unit = grid.units.get(c)
+	hud.add_log("%s's %s uses [b]%s[/b]%s." % [TEAM_NAMES[t], cm["name"], p["name"],
+		(" on the %s" % target.data["name"]) if target else ""])
+	hud.show_banner("%s: %s" % [cm["name"], p["name"]], color)
+	var own: Array[Unit] = []
+	for u in units:
+		if u.team == t:
+			own.append(u)
+	match archetypes[t] + ":" + which:
+		"barbarian:command":
+			target.move_left += 1
+			target.statuses["battle_cry"] = 1
+			_float(target, "Battle Cry!", color)
+		"bard:command":
+			target.move_left += 2
+		"warlock:command":
+			target.statuses["hex"] = p["rounds"]
+			_float(target, "Hexed", color)
+		"fighter:command":
+			for k: String in target.cooldowns.keys():
+				if k != "disengage":
+					target.cooldowns.erase(k)
+			_float(target, "Rallied", color)
+		"monk:command":
+			if target.activated:
+				target.statuses["dazed"] = 9  # takes effect at the start of its next turn
+			else:
+				target.ap_left = maxi(0, target.ap_left - 1)
+			_float(target, "Stunned", color)
+		"barbarian:signature":
+			for u in own:
+				_float(u, "RAGE", color)
+		"bard:signature":
+			for u in own:
+				_heal(u, 2)
+				if not u.activated:
+					u.move_left += 2
+		"warlock:signature":
+			for u in own:
+				var loss := mini(2, u.hp - 1)
+				if loss > 0:
+					u.hp -= loss
+					_float(u, "-%d" % loss, color)
+				if not u.activated:
+					u.ap_left += 2
+		"fighter:signature":
+			for u in own:
+				if not u.activated:
+					u.ap_left += 1
+				_float(u, "Surge!", color)
+		"monk:signature":
+			for u in own:
+				if not u.activated:
+					u.ap_left += 1
+				_float(u, "Focus", color)
+	for u in units:
+		u.refresh()
+		if u == target or (which == "signature" and u.team == t):
+			Fx.burst(self, u.position + Vector3(0, 1.0, 0), color, 16, 1.4, 0.06, 0.8, true)
+	power_used.emit(t, which)
+	if state == State.COMMANDING:
+		_end_commanding()
+	elif selected and is_instance_valid(selected) and _is_controllable(selected) and state == State.IDLE:
+		_select(selected)
+	else:
+		_refresh_all()
+
+
+func _update_commander() -> void:
+	var t := team if _human_turn() else ai_teams.find(false)
+	if t < 0 or archetypes[t] == "":
+		hud.show_commander({})
+		return
+	var cm: Dictionary = Catalog.COMMANDERS[archetypes[t]]
+	var cmd_state := "Ready"
+	if cmd_cooldown[t] > 0:
+		cmd_state = "Ready in %d" % cmd_cooldown[t]
+	var sig_state := "Used" if sig_used[t] else ("Active %d" % team_fx[t].values()[0] if not team_fx[t].is_empty() else "Once per battle")
+	var mine := t == team and _human_turn() and (state == State.IDLE or state == State.TARGETING or state == State.COMMANDING)
+	hud.show_commander({"id": archetypes[t], "name": cm["name"], "title": cm["title"], "color": cm["color"],
+		"command": cm["command"], "signature": cm["signature"],
+		"command_state": cmd_state, "signature_state": sig_state,
+		"command_ok": mine and power_blocked(t, "command") == "", "signature_ok": mine and power_blocked(t, "signature") == "",
+		"command_why": power_blocked(t, "command"), "signature_why": power_blocked(t, "signature"),
+		"aiming": state == State.COMMANDING, "acted": power_round[t] == round_num})
+
+
 # --- Presentation ---------------------------------------------------------
 
 func _refresh_all() -> void:
-	var commander: String = Catalog.ARCHETYPES[archetypes[team]]["name"] if archetypes[team] != "" else ""
+	var commander: String = Catalog.COMMANDERS[archetypes[team]]["name"] if archetypes[team] != "" else ""
 	var status := "%s%s to act  -  ready: %d vs %d" % [TEAM_NAMES[team], " (AI)" if ai_teams[team] else "",
 		_ready_units(0).size(), _ready_units(1).size()]
 	hud.update_turn(round_num, status, TEAM_COLORS[team], commander)
@@ -1188,6 +1391,7 @@ func _refresh_all() -> void:
 		hud.clear_points()
 	_update_end_button()
 	_update_roster()
+	_update_commander()
 	if grid.view:
 		grid.view.fade_around(grid.units)
 	for u in units:
@@ -1250,7 +1454,10 @@ func _update_roster() -> void:
 				"index": units.find(u),
 				"clickable": _human_turn() and t == team and not u.activated and state != State.BUSY
 					and (active_unit == null or active_unit == u)})
-		sides.append({"title": "%s%s - %d ready" % [TEAM_NAMES[t], " (AI)" if ai_teams[t] else "", _ready_units(t).size()],
+		var fx := ""
+		for k: String in team_fx[t]:
+			fx += "   %s %d" % [_power_name(t, "signature").to_upper(), team_fx[t][k]]
+		sides.append({"title": "%s%s - %d ready%s" % [TEAM_NAMES[t], " (AI)" if ai_teams[t] else "", _ready_units(t).size(), fx],
 			"color": TEAM_COLORS[t], "units": entries})
 	hud.update_roster(sides)
 
