@@ -40,7 +40,7 @@ func _run() -> void:
 	root.add_child(b)
 	await process_frame
 	check(b.units.size() == 8 and find(0, "commander") == null and find(0, "druid") == null, "4 specialists per side (Druid benched), no commander on the board")
-	b.start_battle("barbarian", "warlock")
+	b.start_battle("barbarian", "warlock", 0)
 	check(b.round_num == 1 and b.team == 0, "Round 1: Azure activates first")
 	check(find(0, "paladin").ap_left == 2 and find(0, "wizard").ap_left == 2, "Every unit has its own 2 Action Points")
 	check(find(0, "paladin").move_left == 3 and find(1, "paladin").move_left == 3, "Every unit starts the round with its own Movement")
@@ -124,13 +124,15 @@ func _run() -> void:
 	g.move_unit(br, saved[0])
 	g.move_unit(tgt, saved[1])
 
-	# Hold everything else; the round ends and Crimson goes first in round 2.
+	# Hold everything else; the round ends, and whoever acted last waits in round 2.
 	var guard := 0
+	var last := -1
 	while b.round_num == 1 and guard < 20:
 		guard += 1
+		last = b.team
 		var ready: Array[Unit] = b._ready_units(b.team)
 		hold(ready[0])
-	check(b.round_num == 2 and b.team == 1, "Round 2 starts with Crimson moving first")
+	check(b.round_num == 2 and b.team == 1 - last, "No back-to-back turns: the side that acted last in round 1 doesn't open round 2")
 	check(wiz.cooldowns.get("fireball", 0) == 1 and not pal.activated, "New round: cooldowns tick and units are ready again")
 	var saved_team: int = b.team
 	b.team = 0
@@ -268,7 +270,7 @@ func _run() -> void:
 	var pb: Node = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(pb)
 	await process_frame
-	pb.start_battle("monk", "warlock")
+	pb.start_battle("monk", "warlock", 0)
 	var worst := 1.0
 	for turn in 4:
 		pb.rig.rotation_degrees.y = 45.0 + 90.0 * turn
@@ -294,7 +296,7 @@ func _run() -> void:
 	var eb: Node = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(eb)
 	await process_frame
-	eb.start_battle("monk", "bard")
+	eb.start_battle("monk", "bard", 0)
 	var er := find_in(eb, 0, "ranger")
 	for u: Unit in eb.units:
 		if u.team == 0 and u != er:
@@ -324,7 +326,7 @@ func _run() -> void:
 	var b2: Node = load("res://scenes/battle/battle.tscn").instantiate()
 	root.add_child(b2)
 	await process_frame
-	b2.start_battle("monk", "bard")
+	b2.start_battle("monk", "bard", 0)
 	var ais := [BattleAI.new(b2, "tactical"), BattleAI.new(b2, "greedy")]
 	var start_positions := {}
 	for u: Unit in b2.units:

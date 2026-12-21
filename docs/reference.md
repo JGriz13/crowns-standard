@@ -8,7 +8,7 @@ Ranges are in tiles, counting diagonals as 1 ("r2–6" = 2 to 6 tiles away).
 **Round structure**
 1. Every unit gets **its own points**: Movement equal to its speed, plus **2 Action** (+ Commander
    bonus). Unspent points are lost at round end. Nothing is shared between units.
-2. Sides **alternate activations, one unit each**. Azure goes first in odd rounds, Crimson in even rounds.
+2. Sides **alternate activations, one unit each**. A coin flip decides who opens round 1; after that the side that acted last waits, so no side ever activates twice in a row across rounds.
 3. **Each unit activates once per round**, whenever its owner chooses. When a side has no ready
    units left, the other side activates its remaining units back-to-back.
 4. The round ends when every unit has activated. Then zones and fires tick down and the next round
@@ -55,7 +55,7 @@ There is no healing: protection comes from Arcane Shield, Shield of Faith, cover
    spells), +1 if the target stands higher than the attacker. **Magic Missile skips this whole step.**
 8. − 1 if a friendly **Paladin** is within 1 tile (its own aura covers itself). Magic Missile does
    **not** skip this.
-9. \+ 1 if the target's side is in a **Rage** (Barbarian: reckless)
+9. \+ 1 against melee hits if the target's side is in a **Rage** (Barbarian: reckless)
 10. Minimum 1. Arcane Shield absorbs damage before HP.
 
 **Cover:** a target standing in a forest, or directly behind a forest or low wall from the attacker's
@@ -77,8 +77,8 @@ can be used again after its cooldown (counted in rounds); the Signature works on
 
 | Commander | Command (small, reusable) | Signature (once per battle) |
 |---|---|---|
-| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +1 melee damage but take +1 from every hit (reckless) |
-| **Bard** | *Inspire* (every 2 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +2 Movement |
+| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +1 melee damage but take +1 from melee hits (reckless) |
+| **Bard** | *Inspire* (every 3 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +1 Movement |
 | **Warlock** | *Hex* (every 2 rounds): an enemy that isn't already Hexed takes +1 damage from every hit for 2 rounds | **Dark Pact**: each of your units loses 2 HP (never below 1); those that haven't had their turn get +2 Action this round |
 | **Fighter** *(benched for now)* | *Rally* (every 2 rounds): clear every cooldown on one of your units | **Action Surge**: every cooldown on your units is cleared, and this round each unit can use a second ability on its turn; those that haven't had their turn get +1 Action and +1 Movement |
 | **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +2 Action |

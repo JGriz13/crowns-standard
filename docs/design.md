@@ -15,7 +15,8 @@ health, spells and reactions.
    speed, plus 2 Action (and anything a Commander power adds). Nothing is shared, so acting last costs nothing.
 2. **Alternating activations.** Sides take turns activating **one unit at a time**: one of yours,
    then one of theirs, and so on. If one side runs out of units, the other side activates its
-   remaining units one after another. The side that goes first alternates each round.
+   remaining units one after another. A coin flip decides who opens round 1; after that, whoever acted last waits, so no side
+   ever gets two activations in a row across rounds.
 3. **Activating a unit.** It can walk (1 point per tile, more for rough terrain) and use **one**
    ability (paying its AP cost), in either order. Movement and Action trade 1:1 automatically within
    the unit: a long walk uses up Action, and a 3-cost ability borrows 1 Movement. So each unit
@@ -43,8 +44,8 @@ Portraits are rendered in Blender (tools/blender/commanders.py) into assets/ui/c
 
 | Commander | Command (small, reusable) | Signature (once per battle) |
 |---|---|---|
-| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +1 melee damage but take +1 from every hit (reckless) |
-| **Bard** | *Inspire* (every 2 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +2 Movement |
+| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +1 melee damage but take +1 from melee hits (reckless) |
+| **Bard** | *Inspire* (every 3 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +1 Movement |
 | **Warlock** | *Hex* (every 2 rounds): an enemy that isn't already Hexed takes +1 damage from every hit for 2 rounds | **Dark Pact**: each of your units loses 2 HP (never below 1); those that haven't had their turn get +2 Action this round |
 | **Fighter** *(benched for now)* | *Rally* (every 2 rounds): clear every cooldown on one of your units | **Action Surge**: every cooldown on your units is cleared, and this round each unit can use a second ability on its turn; those that haven't had their turn get +1 Action and +1 Movement |
 | **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +2 Action |

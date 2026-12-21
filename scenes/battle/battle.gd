@@ -244,8 +244,10 @@ func _on_archetype_chosen(id: String) -> void:
 
 
 ## Begin the battle with the given Commanders. Also the entry point for tests and the simulator.
-func start_battle(arch0: String, arch1: String) -> void:
+## first: the side that opens round 1, or -1 for a coin flip.
+func start_battle(arch0: String, arch1: String, first := -1) -> void:
 	archetypes = [arch0, arch1]
+	_next_first = first if first >= 0 else randi() % 2
 	hud.add_log("Battlefield: [b]%s[/b]" % map_title())
 	for t in 2:
 		hud.add_log("%s%s is led by the [b]%s[/b]." % [TEAM_NAMES[t], " (AI)" if ai_teams[t] else "",
@@ -307,7 +309,7 @@ func _start_round() -> void:
 
 ## A unit's movement allowance per round, including Commander powers in force.
 func speed_of(u: Unit) -> int:
-	return u.data["move"] + (2 if team_fx[u.team].has("song") else 0)
+	return u.data["move"] + (1 if team_fx[u.team].has("song") else 0)
 
 
 ## A unit's Action Points per round, including Commander bonuses.
@@ -362,8 +364,13 @@ func _pay_action(u: Unit, cost: int) -> void:
 	u.move_left -= cost - own
 
 
+var _next_first := 0  # the side that opens the next round
+
+
+## Who opens this round. Round 1 is a coin flip; after that the side that acted last waits, so no
+## side ever gets two activations in a row across the change of round.
 func _first_team() -> int:
-	return (round_num + 1) % 2
+	return _next_first
 
 
 ## Hand the next activation to side t, or to the other side if t has nobody left to activate.
@@ -436,6 +443,7 @@ func _end_round() -> void:
 				team_fx[t].erase(k)
 				hud.add_log("%s's %s ends." % [TEAM_NAMES[t], _power_name(t, "signature")])
 	grid.tick_burning()
+	_next_first = 1 - team
 	round_num += 1
 	_start_round()
 
@@ -1064,8 +1072,8 @@ func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 	d -= _defense_bonus(t)
 	if t.has_trait("evasion") and ab.get("radius", 0) > 0:
 		d = d / 2  # Evasion: half damage from area attacks
-	if team_fx[t.team].has("rage"):
-		d += 1  # reckless: raging units drop their guard
+	if team_fx[t.team].has("rage") and kind == "melee":
+		d += 1  # reckless: raging units drop their guard against blades and claws
 	if t.statuses.has("hex"):
 		d += 1
 	return maxi(d, 1)
@@ -1328,7 +1336,7 @@ func use_power(t: int, which: String, c := BattleGrid.NO_CELL) -> void:
 			for u in own:
 				_heal(u, 2)
 				if not u.activated:
-					u.move_left += 2
+					u.move_left += 1
 		"warlock:signature":
 			for u in own:
 				var loss := mini(2, u.hp - 1)
