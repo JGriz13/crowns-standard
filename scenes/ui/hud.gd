@@ -233,7 +233,7 @@ func show_setup(team_name: String, color: Color, map_title := "") -> void:
 	row.add_theme_constant_override("separation", 14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_overlay_box.add_child(row)
-	for id: String in Catalog.COMMANDERS:
+	for id: String in Catalog.commander_ids():
 		row.add_child(_commander_card(id))
 
 

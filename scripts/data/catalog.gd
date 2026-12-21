@@ -44,10 +44,10 @@ const COMMANDERS := {
 			"desc": "All your units heal 2 now, and get +2 Movement for 2 rounds."}},
 	"warlock": {"name": "Warlock", "title": "Keeper of the Green Pact", "color": Color(0.6, 0.35, 0.85),
 		"command": {"name": "Hex", "target": "enemy", "cooldown": 2, "rounds": 2,
-			"desc": "Curse any enemy: it takes +2 damage from every hit for 2 rounds."},
+			"desc": "Curse an enemy that isn't already Hexed: it takes +1 damage from every hit for 2 rounds."},
 		"signature": {"name": "Dark Pact",
 			"desc": "Each of your units loses 2 HP (never below 1). Those that haven't had their turn get +2 Action Points this round."}},
-	"fighter": {"name": "Fighter", "title": "Captain of the Line", "color": Color(0.3, 0.5, 0.95),
+	"fighter": {"name": "Fighter", "title": "Captain of the Line", "color": Color(0.3, 0.5, 0.95), "benched": true,
 		"command": {"name": "Rally", "target": "ally", "cooldown": 2,
 			"desc": "One of your units' abilities are all ready again: every cooldown is cleared."},
 		"signature": {"name": "Action Surge", "rounds": 1,
@@ -59,13 +59,18 @@ const COMMANDERS := {
 			"desc": "For 2 rounds every one of your units gets +2 Action Points."}},
 }
 
+## The Commanders on offer (benched ones are kept for later but can't be picked).
+static func commander_ids() -> Array:
+	return COMMANDERS.keys().filter(func(id: String) -> bool: return not COMMANDERS[id].get("benched", false))
+
+
 const UNITS := {
 	"paladin": {"name": "Paladin", "hp": 22, "armor": 2, "move": 3, "color": Color(0.95, 0.95, 0.85),
 		"abilities": ["strike", "smite", "shield_of_faith"], "traits": ["aura"]},
 	"wizard": {"name": "Wizard", "hp": 15, "armor": 1, "move": 3, "color": Color(0.4, 0.3, 0.95),
 		"abilities": ["magic_missile", "fireball", "arcane_shield", "teleport"]},
-	"rogue": {"name": "Rogue", "hp": 16, "armor": 1, "move": 4, "stride": 2, "pace": 1.0, "color": Color(0.35, 0.3, 0.4),
-		"abilities": ["stab", "sneak_attack", "vanish"], "traits": ["fleet", "tumble"]},
+	"rogue": {"name": "Rogue", "hp": 16, "armor": 1, "move": 8, "pace": 2.0, "color": Color(0.35, 0.3, 0.4),
+		"abilities": ["stab", "sneak_attack", "vanish"], "traits": ["evasion", "tumble"]},
 	"ranger": {"name": "Ranger", "hp": 14, "armor": 0, "move": 6, "pace": 1.3, "color": Color(0.2, 0.55, 0.2),
 		"abilities": ["shoot", "volley", "fog_cloud"], "traits": ["disengage"]},
 	"druid": {"name": "Druid", "hp": 16, "armor": 1, "move": 4, "color": Color(0.55, 0.38, 0.18),
@@ -77,7 +82,7 @@ const UNITS := {
 const TRAITS := {
 	"aura": "Aura of Protection: allies within 1 tile take 1 less damage.",
 	"disengage": "Disengage: steps away when an enemy moves next to it, then needs 2 rounds to recover.",
-	"fleet": "Fleet-footed: walks 2 tiles for every Movement Point.",
+	"evasion": "Evasion: takes half damage (rounded down) from area attacks.",
 	"tumble": "Tumble: can move through enemies.",
 }
 

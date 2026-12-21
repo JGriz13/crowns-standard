@@ -10,10 +10,11 @@ extends SceneTree
 ## ai20:              tactical vs greedy over every Commander pairing, tactical on each side (20 matches).
 ## Writes match<N>.json (stats) and match<N>_log.txt (battle log) per match to <out_dir>.
 
-const PAIRINGS := [["barbarian", "bard"], ["warlock", "barbarian"], ["barbarian", "fighter"],
-	["monk", "barbarian"], ["bard", "warlock"], ["fighter", "bard"], ["bard", "monk"],
-	["warlock", "fighter"], ["monk", "warlock"], ["fighter", "monk"]]
-const COMMANDERS := ["barbarian", "bard", "warlock", "fighter", "monk"]
+## Every pairing of the four Commanders on offer, each side once (12 matches per run).
+const PAIRINGS := [["barbarian", "bard"], ["bard", "barbarian"], ["warlock", "barbarian"], ["barbarian", "warlock"],
+	["monk", "barbarian"], ["barbarian", "monk"], ["bard", "warlock"], ["warlock", "bard"],
+	["bard", "monk"], ["monk", "bard"], ["monk", "warlock"], ["warlock", "monk"]]
+const COMMANDERS := ["barbarian", "bard", "warlock", "monk"]
 const MAX_ROUNDS := 30
 
 var b: Node
@@ -36,10 +37,10 @@ func _run() -> void:
 	BattleGrid.visuals = false
 	var matches := []
 	if mode == "ai":
-		for i in 10:
-			var a: String = COMMANDERS[i % 5]
+		for i in 8:
+			var a: String = COMMANDERS[i % 4]
 			matches.append({"azure": a, "crimson": a,
-				"levels": ["tactical", "greedy"] if i < 5 else ["greedy", "tactical"]})
+				"levels": ["tactical", "greedy"] if i < 4 else ["greedy", "tactical"]})
 	elif mode == "ai20":
 		# Every Commander pairing, with the tactical AI on each side once.
 		for p in PAIRINGS:

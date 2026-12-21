@@ -31,7 +31,7 @@ func _run() -> void:
 	seed(rng.seed)
 	b._on_mode_chosen("ai_tactical")
 	b._on_map_chosen("random")
-	b._on_archetype_chosen(Catalog.COMMANDERS.keys()[rng.randi() % 5])
+	b._on_archetype_chosen(Catalog.commander_ids()[rng.randi() % Catalog.commander_ids().size()])
 	var done := 0
 	var stuck := 0
 	while done < actions and b.state != b.State.GAME_OVER:

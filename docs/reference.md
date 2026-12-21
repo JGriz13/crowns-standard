@@ -48,7 +48,7 @@ There is no healing: protection comes from Arcane Shield, Shield of Faith, cover
 1. Base damage
 2. \+ Barbarian powers: Rage (+1 melee) and Battle Cry (+1)
 3. \+ Sneak Attack bonus (+4 if the Rogue is Hidden or another of your units is next to the target)
-4. \+ 2 if the target is **Hexed** (Warlock)
+4. \+ 1 if the target is **Hexed** (Warlock)
 5. \+ height advantage (ranged and spells only: +1 per level the attacker stands above the target)
 6. \+ 2 if the target stands on **ice**
 7. − **Armor**: base armor, +2 Shield of Faith, +1 cover (ranged and
@@ -79,8 +79,8 @@ can be used again after its cooldown (counted in rounds); the Signature works on
 |---|---|---|
 | **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +1 melee damage but take +1 from every hit (reckless) |
 | **Bard** | *Inspire* (every 2 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +2 Movement |
-| **Warlock** | *Hex* (every 2 rounds): any enemy takes +2 damage from every hit for 2 rounds | **Dark Pact**: each of your units loses 2 HP (never below 1); those that haven't had their turn get +2 Action this round |
-| **Fighter** | *Rally* (every 2 rounds): clear every cooldown on one of your units | **Action Surge**: every cooldown on your units is cleared, and this round each unit can use a second ability on its turn; those that haven't had their turn get +1 Action and +1 Movement |
+| **Warlock** | *Hex* (every 2 rounds): an enemy that isn't already Hexed takes +1 damage from every hit for 2 rounds | **Dark Pact**: each of your units loses 2 HP (never below 1); those that haven't had their turn get +2 Action this round |
+| **Fighter** *(benched for now)* | *Rally* (every 2 rounds): clear every cooldown on one of your units | **Action Surge**: every cooldown on your units is cleared, and this round each unit can use a second ability on its turn; those that haven't had their turn get +1 Action and +1 Movement |
 | **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +2 Action |
 
 ## 4. Units
@@ -101,13 +101,13 @@ can be used again after its cooldown (counted in rounds); the Signature works on
 | Arcane Shield | 2 | 4 (or self) | Absorbs the next 6 damage | 2 | Stacks if recast. Doesn't expire |
 | Teleport | 3 | 6 | Move to any empty tile within line of sight | 3 | **Works while rooted**. Uses up the ability for the activation |
 
-### Rogue — 16 HP · Armor 1 · Movement 4 (8 tiles)
+### Rogue — 16 HP · Armor 1 · Movement 8
 | Ability | AP | Range | Effect | Cooldown | Notes |
 |---|---|---|---|---|---|
-| Stab | 1 | 1 | 4 damage (melee) | — | Gets Flank, Charge and Ember bonuses |
+| Stab | 1 | 1 | 4 damage (melee) | — | Gets Rage and Battle Cry bonuses |
 | Sneak Attack | 2 | 1 | 4 damage, **+4** if the Rogue is Hidden or another of your units is next to the target | 2 | |
 | Vanish | 1 | self | **Hidden** until the end of next round: enemies can't target the Rogue at all. Only in a forest or next to trees, rocks or a wall | 3 | **Quick:** doesn't use up the Rogue's ability for the turn, so it can come before or after an attack |
-| *Fleet-footed* | trait | | Walks 2 tiles per Movement Point (halves round up) | | Rough ground and climbing count double, as usual, before halving |
+| *Evasion* | trait | | Takes half damage (rounded down, minimum 1) from area attacks: Fireball, Volley and the like | | |
 | *Tumble* | trait | | Moves through enemies | | Can't stop on them |
 
 Attacking or taking damage reveals a Hidden Rogue. Area attacks aimed at a tile still hit it.

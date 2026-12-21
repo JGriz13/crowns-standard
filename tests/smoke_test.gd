@@ -159,7 +159,10 @@ func _run() -> void:
 	check(b._compute_damage(foe, rp, strike) == plain + 1, "Rage is reckless: your units take +1 damage")
 	b.team_fx[1].erase("rage")
 	rp.statuses["hex"] = 2
-	check(b._compute_damage(foe, rp, strike) == plain + 2, "Hex: the cursed unit takes +2 from every hit")
+	check(b._compute_damage(foe, rp, strike) == plain + 1, "Hex: the cursed unit takes +1 from every hit")
+	b.archetypes[0] = "warlock"
+	check(not (rp.cell in b.power_targets(0)), "...and can't be Hexed again while the curse lasts")
+	b.archetypes[0] = "barbarian"
 	rp.statuses.erase("hex")
 	var keep_team: int = b.team
 	var keep_state = b.state
@@ -194,8 +197,12 @@ func _run() -> void:
 	g.move_unit(rog, Vector2i(18, 0))
 	g.move_unit(vic, Vector2i(17, 0))
 	var run: Dictionary = b.reach_for(rog, 1)["costs"]
-	check(run.has(Vector2i(20, 0)) and not run.has(Vector2i(21, 0)), "The rogue walks 2 tiles per point")
-	check(b.reach_for(rog, 1)["costs"].has(Vector2i(16, 0)), "The rogue tumbles through an enemy")
+	check(rog.data["move"] == 8 and run.has(Vector2i(19, 0)) and not run.has(Vector2i(20, 0)), "The rogue has 8 Movement, 1 tile per point")
+	check(b.reach_for(rog, 2)["costs"].has(Vector2i(16, 0)), "The rogue tumbles through an enemy")
+	var fb: Dictionary = Catalog.ABILITIES["fireball"]
+	var vol: Dictionary = Catalog.ABILITIES["volley"]
+	var wz := find(0, "wizard")
+	check(b._compute_damage(wz, rog, fb) <= maxi(1, (fb["damage"] - 1) / 2) and b._compute_damage(wz, rog, Catalog.ABILITIES["magic_missile"]) > 1, "Evasion: the rogue takes half damage from area attacks only")
 	var sneak: Dictionary = Catalog.ABILITIES["sneak_attack"]
 	check(b._compute_damage(rog, vic, sneak) == 3, "Sneak Attack head-on: 4 damage - 1 armor")
 	var ground: int = g.terrain[rog.cell]

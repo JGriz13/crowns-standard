@@ -234,7 +234,7 @@ func _on_archetype_chosen(id: String) -> void:
 	archetypes[_setup_team] = id
 	_setup_team += 1
 	if _setup_team < 2 and ai_teams[_setup_team]:
-		var keys := Catalog.COMMANDERS.keys()
+		var keys := Catalog.commander_ids()
 		archetypes[_setup_team] = keys[randi() % keys.size()]
 		_setup_team += 1
 	if _setup_team < 2:
@@ -1062,10 +1062,12 @@ func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 	if not ab.get("pierce", false):
 		d -= _armor(t) + _terrain_armor(att, t, ab).size()
 	d -= _defense_bonus(t)
+	if t.has_trait("evasion") and ab.get("radius", 0) > 0:
+		d = d / 2  # Evasion: half damage from area attacks
 	if team_fx[t.team].has("rage"):
 		d += 1  # reckless: raging units drop their guard
 	if t.statuses.has("hex"):
-		d += 2
+		d += 1
 	return maxi(d, 1)
 
 
@@ -1233,7 +1235,7 @@ func power_targets(t: int) -> Array[Vector2i]:
 			"ally":
 				ok = u.team == t
 			"enemy":
-				ok = u.team != t
+				ok = u.team != t and not u.statuses.has("hex")  # Hex: one curse per enemy at a time
 			"enemy_near":
 				if u.team != t:
 					for o in units:
