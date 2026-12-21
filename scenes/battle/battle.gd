@@ -312,7 +312,7 @@ func speed_of(u: Unit) -> int:
 
 ## A unit's Action Points per round, including Commander bonuses.
 func action_of(u: Unit) -> int:
-	return UNIT_AP + (1 if team_fx[u.team].has("focus") else 0)
+	return UNIT_AP + (3 if team_fx[u.team].has("focus") else 0)
 
 
 ## Everything this unit can still spend. Movement and Action trade 1:1, so an ability may borrow
@@ -1050,7 +1050,7 @@ func _compute_damage(att: Unit, t: Unit, ab: Dictionary) -> int:
 	var d: int = ab["damage"]
 	var kind: String = ab.get("kind", "melee")
 	if kind == "melee" and team_fx[att.team].has("rage"):
-		d += 2
+		d += 1
 	if att.statuses.has("battle_cry"):
 		d += 1
 	if ab.has("sneak") and (att.statuses.has("hidden") or _flanked(att, t)):
@@ -1337,13 +1337,16 @@ func use_power(t: int, which: String, c := BattleGrid.NO_CELL) -> void:
 					u.ap_left += 2
 		"fighter:signature":
 			for u in own:
+				for k: String in u.cooldowns.keys():
+					if k != "disengage":
+						u.cooldowns.erase(k)
 				if not u.activated:
 					u.ap_left += 1
 				_float(u, "Surge!", color)
 		"monk:signature":
 			for u in own:
 				if not u.activated:
-					u.ap_left += 1
+					u.ap_left += 3
 				_float(u, "Focus", color)
 	for u in units:
 		u.refresh()

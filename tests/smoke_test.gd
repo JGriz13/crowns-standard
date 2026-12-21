@@ -159,7 +159,7 @@ func _run() -> void:
 	var strike: Dictionary = Catalog.ABILITIES["smite"]
 	var plain: int = b._compute_damage(foe, rp, strike)
 	b.team_fx[0]["rage"] = 2
-	check(b._compute_damage(foe, rp, strike) == plain + 2, "Rage: your units deal +2 melee damage")
+	check(b._compute_damage(foe, rp, strike) == plain + 1, "Rage: your units deal +1 melee damage")
 	b.team_fx[0].erase("rage")
 	b.team_fx[1]["rage"] = 2
 	check(b._compute_damage(foe, rp, strike) == plain - 1, "Rage: your units take 1 less damage")

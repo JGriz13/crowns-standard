@@ -46,7 +46,7 @@ There is no healing: protection comes from Arcane Shield, Shield of Faith, cover
 
 ## 2. Damage, in order
 1. Base damage
-2. \+ Barbarian powers: Rage (+2 melee) and Battle Cry (+1)
+2. \+ Barbarian powers: Rage (+1 melee) and Battle Cry (+1)
 3. \+ Sneak Attack bonus (+4 if the Rogue is Hidden or another of your units is next to the target)
 4. \+ 2 if the target is **Hexed** (Warlock)
 5. \+ height advantage (ranged and spells only: +1 per level the attacker stands above the target)
@@ -77,11 +77,11 @@ can be used again after its cooldown (counted in rounds); the Signature works on
 
 | Commander | Command (small, reusable) | Signature (once per battle) |
 |---|---|---|
-| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +2 melee damage and take 1 less from every hit |
+| **Barbarian** | *Battle Cry* (every 2 rounds): a unit that hasn't had its turn gets +1 Movement and +1 damage this round | **Rage**, 2 rounds: your units deal +1 melee damage and take 1 less from every hit |
 | **Bard** | *Inspire* (every 2 rounds): a unit that hasn't had its turn gets +2 Movement this round | **Song of Rest**, 2 rounds: all your units heal 2 now, and get +2 Movement |
 | **Warlock** | *Hex* (every 2 rounds): any enemy takes +2 damage from every hit for 2 rounds | **Dark Pact**: each of your units loses 2 HP (never below 1); those that haven't had their turn get +2 Action this round |
-| **Fighter** | *Rally* (every 3 rounds): clear every cooldown on one of your units | **Action Surge**, this round: each unit can use a second ability on its turn; those that haven't had their turn get +1 Action |
-| **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +1 Action |
+| **Fighter** | *Rally* (every 3 rounds): clear every cooldown on one of your units | **Action Surge**: every cooldown on your units is cleared, and this round each unit can use a second ability on its turn; those that haven't had their turn get +1 Action |
+| **Monk** | *Stunning Strike* (every 2 rounds): an enemy within 2 tiles of one of your units loses 1 Action on its next turn | **Absolute Focus**, 2 rounds: every unit gets +3 Action |
 
 ## 4. Units
 

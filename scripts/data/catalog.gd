@@ -36,7 +36,7 @@ const COMMANDERS := {
 		"command": {"name": "Battle Cry", "target": "ready", "cooldown": 2,
 			"desc": "One of your units that hasn't had its turn gets +1 Movement and deals +1 damage this round."},
 		"signature": {"name": "Rage", "rounds": 2,
-			"desc": "For 2 rounds your units deal +2 melee damage and take 1 less damage from every hit."}},
+			"desc": "For 2 rounds your units deal +1 melee damage and take 1 less damage from every hit."}},
 	"bard": {"name": "Bard", "title": "Voice of the Crown", "color": Color(0.2, 0.75, 0.7),
 		"command": {"name": "Inspire", "target": "ready", "cooldown": 2,
 			"desc": "One of your units that hasn't had its turn gets +2 Movement this round."},
@@ -51,12 +51,12 @@ const COMMANDERS := {
 		"command": {"name": "Rally", "target": "ally", "cooldown": 3,
 			"desc": "One of your units' abilities are all ready again: every cooldown is cleared."},
 		"signature": {"name": "Action Surge", "rounds": 1,
-			"desc": "This round each of your units can use a second ability on its turn, and those that haven't had their turn get +1 Action Point."}},
+			"desc": "Every cooldown on your units is cleared. This round each of your units can use a second ability on its turn, and those that haven't had their turn get +1 Action Point."}},
 	"monk": {"name": "Monk", "title": "Master of the Still Mind", "color": Color(0.95, 0.6, 0.2),
 		"command": {"name": "Stunning Strike", "target": "enemy_near", "cooldown": 2,
 			"desc": "An enemy within 2 tiles of one of your units loses 1 Action Point on its next turn."},
 		"signature": {"name": "Absolute Focus", "rounds": 2,
-			"desc": "For 2 rounds every one of your units gets +1 Action Point."}},
+			"desc": "For 2 rounds every one of your units gets +3 Action Points."}},
 }
 
 const UNITS := {
